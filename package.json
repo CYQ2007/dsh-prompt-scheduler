@@ -1,0 +1,68 @@
+{
+  "name": "dsh-prompt-scheduler",
+  "version": "0.1.0",
+  "description": "Schedule the prompt you already typed: DSH sends it later — at the DeepSeek off-peak window or a time you pick — to cut API cost.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "prompt",
+    "scheduler",
+    "off-peak",
+    "automation",
+    "reminder"
+  ],
+  "license": "MIT",
+  "author": "CYQ2007",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check lib/peak.js && node --check lib/time.js && node --check client.js",
+    "check:manifest": "node scripts/check-manifest.mjs",
+    "test": "node test/time.test.mjs && node test/peak.test.mjs && node test/host-smoke.mjs",
+    "pack:dry": "npm pack --dry-run"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.1-rc.5": "compatible"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CYQ2007/dsh-prompt-scheduler.git"
+  },
+  "homepage": "https://github.com/CYQ2007/dsh-prompt-scheduler#readme",
+  "bugs": {
+    "url": "https://github.com/CYQ2007/dsh-prompt-scheduler/issues"
+  }
+}

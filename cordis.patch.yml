@@ -1,0 +1,22 @@
+# dsh-prompt-scheduler — 定时发送
+#
+# 只插入一行 loader entry。本文件的 config 是「覆盖整段 config」的语义：
+# 如果在本 profile 的层里再写一次同名 id，patch 会把这里的 config 整体替换，
+# 所以自定义时把需要的键都写全（缺的键由插件代码里的默认值补齐）。
+#
+# 峰谷规则默认不在这里写死：插件启动/请求时读 cost-meter 的账本配置
+# （$DSH_HOME/storages/cost-meter/ledger.json 里的 peakWindows / peakHolidays /
+# peakEffectiveAt），读不到才回退内置的 DeepSeek 官方规则。也就是说你在
+# cost-meter 设置里改峰谷窗口，这里的判定会跟着变。
+#
+# 真要强制覆盖时，取消下面两行的注释并填值（UTC 小时，半开区间）：
+#   peakWindows: [{ start: 1, end: 4 }, { start: 6, end: 10 }]
+#   peakHolidays: ['2026-09-25']
+- insert:
+    - id: prompt-scheduler
+      name: dsh-prompt-scheduler
+      config:
+        # 展示时区：把 cost-meter 的 UTC 峰时窗口换算成这个时区的文案
+        timeZone: Asia/Shanghai
+        # 投递文本前缀；空 = 不拼接
+        promptPrefix: ''

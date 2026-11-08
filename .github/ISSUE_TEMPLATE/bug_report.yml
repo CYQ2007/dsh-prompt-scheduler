@@ -1,0 +1,74 @@
+name: Bug report
+description: 报告一个可复现的问题 / Report a reproducible problem
+title: '[bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先确认：插件已启用、页面已刷新（Ctrl+R）、`npm test` 在本机是通过的。
+        安全问题请不要走 issue，见 SECURITY.md。
+
+  - type: input
+    id: dsh-version
+    attributes:
+      label: dsh 版本
+      description: 设置页可见；或 `dsh --version`
+      placeholder: 0.2.1-rc.5
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: 插件版本
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+        - 其他（在描述里写明）
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开会话开始，一步一步写；能稳定复现的关键操作请写全
+      placeholder: |
+        1. 在输入框输入一段文字
+        2. 点击闹钟图标
+        3. 选择「谷时」并点「定时发送」
+        4. ……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 有报错就贴原文；界面问题可以贴截图（拖进输入框即可）
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 其他信息（可选）
+      description: 是否装了 cost-meter、是否改过插件 config、是否在自定义时间下出现

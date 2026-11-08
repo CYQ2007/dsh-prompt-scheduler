@@ -1,0 +1,21 @@
+# Dependencies / tooling
+node_modules/
+.pnpm-store/
+*.log
+npm-debug.log*
+
+# Local secrets / machine state
+.env
+.env.*
+*.local
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local-only research notes — deliberately NOT part of the public repo:
+# they quote another product's internals and a superseded internal contract.
+CONTRACT.md
+docs/ui-reference.md
