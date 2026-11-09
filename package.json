@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-scheduler",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Schedule the prompt you already typed: DSH sends it later — at the DeepSeek off-peak window or a time you pick — to cut API cost.",
   "keywords": [
     "dsh",

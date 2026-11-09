@@ -59,6 +59,7 @@ export function apply(ctx, config) {
     promptPrefix: cfg.promptPrefix,
     missedGraceHours: normalizeMissedGraceHours(rawConfig.missedGraceHours),
     catchUpMissed: rawConfig.catchUpMissed !== false,
+    autoCancelOnManualSend: rawConfig.autoCancelOnManualSend !== false,
   }
 
   const store = createTaskStore({ filePath: defaultTasksPath(), logger })
@@ -94,6 +95,64 @@ export function apply(ctx, config) {
 
   registerRoute(ctx, cfg, scheduler)
   registerTool(ctx, cfg, scheduler)
+  registerSessionEventHook(ctx, scheduler)
+}
+
+// ---------------------------------------------------------------------------
+// session/event 安全网：手动发送时自动取消待发送任务
+// ---------------------------------------------------------------------------
+
+/**
+ * 监听全局 `session/event`（Cordis 事件：handler(session, event)，`{ global: true }`）。
+ *
+ * 背景：浏览器端的「发送前确认」只是尽力而为；用户在会话里**手动发送**同一条内容时，
+ * Host 侧必须兜底取消待发送任务，保证永远不会重复投递。
+ *
+ * - 只处理 `user/message`，其它事件忽略；
+ * - 排除我们自己的投递（scheduler 里维护 `delivering` 集合）；
+ * - 回调里全部 try/catch，异常绝不能影响会话事件流。
+ */
+function registerSessionEventHook(ctx, scheduler) {
+  if (!scheduler || typeof scheduler.handleManualSend !== 'function') return
+  if (typeof ctx?.on !== 'function') return
+
+  const handler = (session, event) => {
+    try {
+      const type = event && typeof event === 'object' ? event.type : undefined
+      if (type !== 'user/message') return
+      const sessionId = readEventSessionId(session)
+      if (!sessionId) return
+      scheduler.handleManualSend(sessionId)
+    } catch {
+      // 安全网失败不能影响会话事件流。
+    }
+  }
+
+  const register = () => {
+    const off = ctx.on('session/event', handler, { global: true })
+    return () => safeCall(off)
+  }
+
+  try {
+    if (typeof ctx.effect === 'function') {
+      ctx.effect(register)
+    } else {
+      // 没有 effect 的极端上下文：注册后只能随上下文/进程退出（别立刻调 cleanup）。
+      register()
+    }
+  } catch {
+    // 事件通道不可用：安全网失效，但不影响插件其余部分。
+  }
+}
+
+/** session/event 回调的第一个参数：优先 session.header.id，兼容 session.id / 字符串。 */
+function readEventSessionId(session) {
+  if (typeof session === 'string') return session
+  if (!session || typeof session !== 'object') return ''
+  const header = session.header
+  if (header && typeof header === 'object' && typeof header.id === 'string') return header.id
+  if (typeof session.id === 'string') return session.id
+  return ''
 }
 
 function createLogger() {

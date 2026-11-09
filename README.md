@@ -67,6 +67,9 @@
     catchUpMissed: true
     # 补发宽限（小时，默认 24）
     missedGraceHours: 24
+    # 手动发送安全网（默认 true）：会话里已有用户消息在跑时自动取消待发送任务，
+    # 保证浏览器端确认框失效时也不会重复投递
+    autoCancelOnManualSend: true
     # 强制覆盖峰谷窗口/节假日（一般不需要，缺省跟随 cost-meter 账本或内置规则）
     # peakWindows: [{ start: 1, end: 4 }, { start: 6, end: 10 }]   # UTC 小时，半开区间
     # peakHolidays: []

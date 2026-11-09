@@ -154,6 +154,10 @@ function createFakeSessionController(options = {}) {
       assert.equal(typeof signal.addEventListener, 'function', 'signal 必须是 AbortSignal')
       assert.equal(typeof signal.aborted, 'boolean', 'signal 必须是 AbortSignal')
 
+      // 测试用钩子：在 prompt 执行期间同步做点事（例如 emit 一条同名会话的 user/message，
+      // 验证「自己的投递」不会被安全网误判成手动发送）。
+      if (typeof options.onPrompt === 'function') options.onPrompt(request, signal)
+
       if (options.hang) {
         // 模拟宿主卡住：只有被 abort 时才结束（验证 stop()/超时能取消）。
         return new Promise((_resolve, reject) => {
@@ -175,7 +179,15 @@ function createFakeSessionController(options = {}) {
 
 function createFakeCtx({ sessionController } = {}) {
   const disposers = []
-  const state = { route: null, tool: null, routeDisposed: false, toolDisposed: false, events: [] }
+  const sessionEventEntries = []
+  const state = {
+    route: null,
+    tool: null,
+    routeDisposed: false,
+    toolDisposed: false,
+    events: [],
+    sessionEventErrors: [],
+  }
 
   const webServer = {
     register(route) {
@@ -217,11 +229,35 @@ function createFakeCtx({ sessionController } = {}) {
     emit(name, payload) {
       state.events.push({ name, payload })
     },
+    on(name, handler, options) {
+      if (name !== 'session/event' || typeof handler !== 'function') return () => {}
+      const entry = { handler, options }
+      sessionEventEntries.push(entry)
+      return () => {
+        const index = sessionEventEntries.indexOf(entry)
+        if (index >= 0) sessionEventEntries.splice(index, 1)
+      }
+    },
   }
 
   const api = {
     ctx,
     state,
+    /** 已注册的 session/event 监听器（含 options）。 */
+    get sessionEvents() {
+      return sessionEventEntries.map((entry) => ({ handler: entry.handler, options: entry.options }))
+    },
+    /** 模拟宿主 emit 一条 session/event：handler(session, event)。 */
+    emitSessionEvent(session, event) {
+      for (const entry of [...sessionEventEntries]) {
+        try {
+          entry.handler(session, event)
+        } catch (error) {
+          state.sessionEventErrors.push(error)
+          console.error('session/event 监听器抛错', error)
+        }
+      }
+    },
     /** 模拟插件卸载：执行所有清理函数。 */
     disposeAll() {
       for (const cleanup of disposers.splice(0)) {
@@ -959,8 +995,135 @@ async function main() {
   checkEqual('卸载时 abort 进行中的投递', hangController.signals[0]?.aborted, true)
 
   // =========================================================================
-  // 无覆盖配置：没有 cost-meter 账本时回退 builtin
+  // 安全网：手动发送时自动取消待发送任务（session/event: user/message）
   // =========================================================================
+  fakeNowMs = Date.parse('2026-11-04T15:00:00Z')
+  const homeManual = makeHome('manual-send')
+  const manualControllerOptions = {}
+  const manualController = createFakeSessionController(manualControllerOptions)
+  const manualInstance = applyInstance({ home: homeManual, sessionController: manualController })
+  const manualHandler = manualInstance.state.route?.handler
+
+  checkEqual('注册了 1 个全局 session/event 监听', manualInstance.sessionEvents.length, 1)
+  checkEqual('session/event 监听是 global', manualInstance.sessionEvents[0]?.options?.global, true)
+
+  // 1) 其它 session 的 user/message 不影响本 session 的任务
+  const isolateCreate = await callRoute(manualHandler, '/create', {
+    sessionId: 'sess-isolate',
+    prompt: '别的会话待发送',
+    when: 'now',
+  })
+  check('/create 隔离场景任务建立', isolateCreate.body?.ok === true, isolateCreate.body)
+  checkEqual('隔离场景有 1 个计时器', pendingTimers().length, 1)
+  manualInstance.emitSessionEvent({ header: { id: 'sess-other' } }, { type: 'user/message' })
+  checkEqual(
+    '其它 session 的事件不取消任务',
+    (await callRoute(manualHandler, '/status', { sessionId: 'sess-isolate' })).body?.task?.id,
+    isolateCreate.body?.task?.id,
+  )
+  checkEqual('其它 session 的事件不动计时器', pendingTimers().length, 1)
+  await callRoute(manualHandler, '/cancel', { sessionId: 'sess-isolate' })
+
+  // 2) 本 session 手动发送 -> 取消任务、清计时器、last=cancelled、之后不再投递
+  const manualCreate = await callRoute(manualHandler, '/create', {
+    sessionId: 'sess-manual',
+    prompt: '手动发送后不该再发',
+    when: 'now',
+  })
+  check('/create 手动场景任务建立', manualCreate.body?.ok === true, manualCreate.body)
+  const callsBeforeManual = manualController.calls.length
+  manualInstance.emitSessionEvent({ header: { id: 'sess-manual' } }, { type: 'user/message' })
+  const manualStatus = await callRoute(manualHandler, '/status', { sessionId: 'sess-manual' })
+  console.log('[smoke] 手动发送后 /status =', JSON.stringify({ task: manualStatus.body?.task, last: manualStatus.body?.last }))
+  checkEqual('手动发送 -> 任务被取消', [manualStatus.body?.task, manualStatus.body?.last?.kind], [null, 'cancelled'])
+  checkEqual('手动发送 -> last.ok = true', manualStatus.body?.last?.ok, true)
+  checkEqual('手动发送 -> last.atMs = 当前时刻', manualStatus.body?.last?.atMs, fakeNowMs)
+  checkEqual('手动发送 -> 计时器清空', pendingTimers().length, 0)
+  checkEqual(
+    '手动发送 -> 发出 auto-cancelled 事件',
+    manualInstance.state.events.some(
+      (event) => event.name === 'prompt-scheduler/changed' && event.payload?.kind === 'auto-cancelled',
+    ),
+    true,
+  )
+  await advanceBy(120_000)
+  checkEqual('手动发送后不再投递', manualController.calls.length, callsBeforeManual)
+
+  // 3) 我们自己的投递产生的 user/message 不能被误判（prompt 执行期间同步 emit）
+  manualControllerOptions.onPrompt = (request) => {
+    if (request?.sessionId === 'sess-self') {
+      manualInstance.emitSessionEvent({ header: { id: 'sess-self' } }, { type: 'user/message' })
+    }
+  }
+  const selfCreate = await callRoute(manualHandler, '/create', {
+    sessionId: 'sess-self',
+    prompt: '自己的投递',
+    when: 'now',
+  })
+  check('/create 自身投递场景任务建立', selfCreate.body?.ok === true, selfCreate.body)
+  const callsBeforeSelf = manualController.calls.length
+  await advanceBy(60_000)
+  checkEqual('自身投递正常调用 prompt', manualController.calls.length, callsBeforeSelf + 1)
+  const selfStatus = await callRoute(manualHandler, '/status', { sessionId: 'sess-self' })
+  checkEqual('自身投递不会被安全网取消', [selfStatus.body?.task, selfStatus.body?.last?.kind], [null, 'sent'])
+  manualControllerOptions.onPrompt = null
+
+  // 4) 只处理 user/message；畸形事件/异常 session 不崩、不影响事件流
+  const ignoreCreate = await callRoute(manualHandler, '/create', {
+    sessionId: 'sess-ignore',
+    prompt: '事件类型不对',
+    when: 'now',
+  })
+  check('/create 忽略场景任务建立', ignoreCreate.body?.ok === true, ignoreCreate.body)
+  manualInstance.emitSessionEvent({ header: { id: 'sess-ignore' } }, { type: 'assistant/message' })
+  checkEqual(
+    '非 user/message 事件不取消任务',
+    (await callRoute(manualHandler, '/status', { sessionId: 'sess-ignore' })).body?.task?.id,
+    ignoreCreate.body?.task?.id,
+  )
+  manualInstance.emitSessionEvent(null, null)
+  manualInstance.emitSessionEvent({}, { type: 'user/message' })
+  const explodingSession = {
+    get header() {
+      throw new Error('boom: header')
+    },
+    get id() {
+      throw new Error('boom: id')
+    },
+  }
+  manualInstance.emitSessionEvent(explodingSession, { type: 'user/message' })
+  checkEqual('监听器内部异常被吞掉（事件流不受影响）', manualInstance.state.sessionEventErrors.length, 0)
+  await callRoute(manualHandler, '/cancel', { sessionId: 'sess-ignore' })
+
+  // 5) autoCancelOnManualSend:false -> 事件不取消任务，到点正常投递
+  const homeNoAuto = makeHome('no-auto-cancel')
+  const noAutoController = createFakeSessionController()
+  const noAutoInstance = applyInstance({
+    home: homeNoAuto,
+    sessionController: noAutoController,
+    config: { ...OVERRIDE_CONFIG, autoCancelOnManualSend: false },
+  })
+  const noAutoCreate = await callRoute(noAutoInstance.state.route.handler, '/create', {
+    sessionId: 'sess-noauto',
+    prompt: '关闭兜底',
+    when: 'now',
+  })
+  check('/create 关闭兜底场景任务建立', noAutoCreate.body?.ok === true, noAutoCreate.body)
+  noAutoInstance.emitSessionEvent({ header: { id: 'sess-noauto' } }, { type: 'user/message' })
+  const noAutoStatus = await callRoute(noAutoInstance.state.route.handler, '/status', { sessionId: 'sess-noauto' })
+  check('autoCancelOnManualSend:false -> 任务仍在', Boolean(noAutoStatus.body?.task), noAutoStatus.body?.task)
+  const noAutoCallsBefore = noAutoController.calls.length
+  await advanceBy(60_000)
+  checkEqual('autoCancelOnManualSend:false -> 到点正常投递', noAutoController.calls.length, noAutoCallsBefore + 1)
+  checkEqual(
+    'autoCancelOnManualSend:false -> last=sent',
+    (await callRoute(noAutoInstance.state.route.handler, '/status', { sessionId: 'sess-noauto' })).body?.last?.kind,
+    'sent',
+  )
+  noAutoInstance.disposeAll()
+  manualInstance.disposeAll()
+
+  // 无覆盖配置：没有 cost-meter 账本时回退 builtin
   const homePlain = makeHome('plain')
   const plainInstance = applyInstance({
     home: homePlain,

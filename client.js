@@ -455,31 +455,54 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------- manual-send guard
+    // The guard is deliberately independent of any assumed composer ancestry: dsh
+    // renders the composer through layers we do not control, so the only anchors
+    // we trust are the click target's own attributes and the editor's geometry.
+    function isComposerEditor(editor) {
+      if (!(editor instanceof HTMLElement)) return false
+      if (!(editor.offsetWidth || editor.offsetHeight)) return false
+      var rect = editor.getBoundingClientRect()
+      var viewport = window.innerHeight || 768
+      // The main composer sits in the lower part of the frame; side panels and
+      // settings sheets usually sit higher (or are not contenteditable at all).
+      return rect.top > viewport * 0.3
+    }
+
     function installSendGuard(ctx) {
       function blockerFor(event) {
-        if (!store.state.open && !(store.state.status && store.state.status.task)) return null
         var status = store.state.status
         if (!status || !status.task) return null
-        var composer = store.guard.composerEl
-        if (!composer) return null
         var target = event.target
         if (!(target instanceof HTMLElement)) return null
+        // Never touch our own controls or the open card.
+        if (target.closest('.psx-card') || target.closest('.psx-btn')) return null
+
         if (event.type === 'keydown') {
-          if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return null
+          if (event.key !== 'Enter' || event.shiftKey || event.altKey) return null
           if (event.isComposing) return null
           var editor = target.closest('[contenteditable="true"]')
-          if (!editor || !composer.contains(editor)) return null
-          var r = editor.getBoundingClientRect()
-          return { kind: 'enter', editor: editor, anchor: { left: r.left, top: r.top, width: r.width, bottom: r.bottom, height: r.height } }
+          if (!editor || !isComposerEditor(editor)) return null
+          var editorRect = editor.getBoundingClientRect()
+          return {
+            kind: 'enter',
+            editor: editor,
+            anchor: { left: editorRect.left, top: editorRect.top, width: editorRect.width, bottom: editorRect.bottom, height: editorRect.height },
+          }
         }
+
         if (event.type === 'click') {
-          var btn = target.closest('button')
-          if (!btn || btn === store.guard.submitBtn) return null
-          if (!composer.contains(btn)) return null
-          if (btn !== findSubmitButton(composer, null)) return null
-          var br = btn.getBoundingClientRect()
-          return { kind: 'click', button: btn, anchor: { left: br.left, top: br.top, width: br.width, bottom: br.bottom, height: br.height } }
+          var button = target.closest('button, [role="button"]')
+          if (!button || button.disabled) return null
+          var name = String(button.getAttribute('aria-label') || button.getAttribute('title') || button.textContent || '')
+          if (!/发送|send|submit|提交/i.test(name)) return null
+          var buttonRect = button.getBoundingClientRect()
+          return {
+            kind: 'click',
+            button: button,
+            anchor: { left: buttonRect.left, top: buttonRect.top, width: buttonRect.width, bottom: buttonRect.bottom, height: buttonRect.height },
+          }
         }
+
         return null
       }
 
@@ -501,19 +524,32 @@ window.__ModuleLoader__.load({
       ctx.effect(function () {
         document.addEventListener('keydown', onEvent, true)
         document.addEventListener('click', onEvent, true)
+        // Dev-only probe: `__psxPromptSchedulerDebug()` in DevTools tells whether the
+        // guard sees a pending task and the composer controls.
+        try {
+          window.__psxPromptSchedulerDebug = function () {
+            return {
+              task: !!(store.state.status && store.state.status.task),
+              composer: !!store.guard.composerEl,
+              submit: !!store.guard.submitBtn,
+              bypass: store.guard.bypass,
+            }
+          }
+        } catch (e) { /* non-browser context */ }
         return function () {
           document.removeEventListener('keydown', onEvent, true)
           document.removeEventListener('click', onEvent, true)
+          try { delete window.__psxPromptSchedulerDebug } catch (e) { /* ignore */ }
         }
       }, 'prompt-scheduler: manual send guard')
     }
 
     function replayManualSend() {
       var composer = store.guard.composerEl
-      var button = store.guard.submitBtn
-      if (!composer) return
-      if (!button || !composer.contains(button)) button = findSubmitButton(composer, null)
       var pending = store.guard.pendingReplay
+      var button = store.guard.submitBtn
+      if (!button && pending && pending.button) button = pending.button
+      if ((!button || (composer && !composer.contains(button))) && composer) button = findSubmitButton(composer, null)
       store.guard.bypass = true
       try {
         if (button) button.click()
