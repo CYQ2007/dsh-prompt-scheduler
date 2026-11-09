@@ -65,7 +65,8 @@ dsh plugin --profile <profile> add <本目录绝对路径>
 ## 代码约定
 
 - 纯 ESM JavaScript，**不要给 Host 半边加第三方依赖**；新增依赖需要先说清理由。
-- Host 半边**不允许自己起计时器**（`setInterval` / `setTimeout`）：投递由 dsh 的提醒引擎负责，CI 会检查。
+- Host 半边自己持有计时器（`lib/scheduler.js`）是设计的一部分——但**测试里必须用可注入的时钟/计时器**，
+  不允许靠真实 `setTimeout` 等待；新增计时逻辑要同时补假时钟测试。
 - 任何"什么时间算谷价"的判断都必须走 `lib/peak.js`，不要在浏览器端复制一份（浏览器端只能展示，不能判定）。
 - 浏览器端只能用 `--dsw-*` 主题变量做颜色；不要 `require` 任何 `@deepseek-ai/*` 包。
 - 新增或修改 HTTP 字段时，同步更新 `README.md` 的接口表与 `docs/ARCHITECTURE.md`。

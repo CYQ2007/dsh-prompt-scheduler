@@ -1,21 +1,19 @@
 /**
- * prompt-scheduler — Host 侧入口。
+ * prompt-scheduler — Host 侧入口（v4：插件自己计时并投递普通用户消息）。
  *
- * 职责：
- * - 注册 webServer 路由 /__dsh-prompt-scheduler（供浏览器端 client.js 调用）
- * - 注册 agent 工具 prompt_schedule（便于模型自检/自用）
- * - 一切定时投递都委托给 Host 服务 ctx.get('schedule')（@deepseek-ai/dsh-schedule），
- *   本插件没有计时器、不做持久化：DSH 不在运行时不会有任何投递。
- * - 峰谷判定委托给 lib/peak.js（与 dsh-cost-meter 同款规则，数据读 cost-meter 账本）。
+ * 到点后不再走 DSH 的提醒 / 自动化任务引擎，而是由插件自己把提示词作为
+ * **普通用户消息**投递进会话（sessionController.prompt，mode:'queue'），
+ * 因此 agent 看到的是一次正常输入，没有 [SCHEDULE REMINDER] 之类的 framing。
  *
- * 生命周期：所有注册都通过 ctx.inject 回调返回的清理函数回收，插件卸载后无残留。
+ * 组成：
+ * - lib/tasks.js：落盘状态（$DSH_HOME/storages/prompt-scheduler/tasks.json，原子写）
+ * - lib/scheduler.js：内存计时器 + 投递 + 重试 + 错过补发
+ * - lib/peak.js：峰谷规则（可选增强；读不到 cost-meter 账本就回退内置规则）
+ *
+ * 不依赖其它插件：sessionController 只在投递时按需解析（缺失走失败重试），
+ * 不使用 ctx.schedule，也不使用 reminder 引擎。
  */
 
-import {
-  formatInZone,
-  instantFromWallClock,
-  normalizeLocalTime,
-} from './lib/time.js'
 import {
   labelOfPhase,
   nextOffPeakStart,
@@ -25,10 +23,13 @@ import {
   resolvePeakConfig,
   windowTexts,
 } from './lib/peak.js'
+import { formatInZone, instantFromWallClock, normalizeLocalTime } from './lib/time.js'
+import { createScheduler } from './lib/scheduler.js'
+import { createTaskStore, defaultTasksPath } from './lib/tasks.js'
 
 /**
- * 无硬依赖：apply 时只做注册，真正的可选服务（webServer / tools / schedule）
- * 都在用到的那一刻才通过 ctx.get(name) 解析，缺失时优雅降级。
+ * 无硬依赖：webServer / tools / sessionController 都在用到的那一刻按需解析，
+ * 缺失时优雅降级（sessionController 缺失会让投递失败并按策略重试）。
  */
 export const inject = []
 
@@ -40,6 +41,7 @@ const MAX_TITLE_LENGTH = 120
 const FALLBACK_TITLE = '定时提示词'
 const TOOL_NAME = 'prompt_schedule'
 const MS_PER_MINUTE = 60000
+const DEFAULT_MISSED_GRACE_HOURS = 24
 
 // ---------------------------------------------------------------------------
 // 对外入口
@@ -50,16 +52,73 @@ const MS_PER_MINUTE = 60000
  * @param {unknown} config cordis.patch.yml 里该插件的 config（普通对象）
  */
 export function apply(ctx, config) {
-  const cfg = normalizeConfig(config)
-  registerRoute(ctx, cfg)
-  registerTool(ctx, cfg)
+  const rawConfig = config && typeof config === 'object' && !Array.isArray(config) ? config : {}
+  const cfg = normalizeConfig(rawConfig)
+  const logger = createLogger()
+  const schedulerConfig = {
+    promptPrefix: cfg.promptPrefix,
+    missedGraceHours: normalizeMissedGraceHours(rawConfig.missedGraceHours),
+    catchUpMissed: rawConfig.catchUpMissed !== false,
+  }
+
+  const store = createTaskStore({ filePath: defaultTasksPath(), logger })
+  const scheduler = createScheduler({ ctx, config: schedulerConfig, store, logger })
+
+  const startScheduler = () => {
+    try {
+      const result = scheduler.start()
+      if (result && (result.catchUp > 0 || result.missed > 0)) {
+        logger.warn?.(`错过的定时任务：补发 ${result.catchUp} 条、记为 missed ${result.missed} 条`)
+      }
+    } catch (error) {
+      logger.warn?.('启动定时任务失败（继续以空状态运行）', error)
+    }
+  }
+
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => {
+      startScheduler()
+      return () => {
+        // 卸载 / 停用：清掉全部计时器，之后不再投递。
+        try {
+          scheduler.stop()
+        } catch {
+          /* ignore */
+        }
+      }
+    })
+  } else {
+    // 极端上下文（没有 effect）：仍然启动，但只能随进程退出。
+    startScheduler()
+  }
+
+  registerRoute(ctx, cfg, scheduler)
+  registerTool(ctx, cfg, scheduler)
+}
+
+function createLogger() {
+  return {
+    warn: (...args) => {
+      try {
+        console.warn('[prompt-scheduler]', ...args)
+      } catch {
+        /* ignore */
+      }
+    },
+  }
+}
+
+function normalizeMissedGraceHours(value) {
+  const hours = Number(value)
+  if (!Number.isFinite(hours) || hours < 0) return DEFAULT_MISSED_GRACE_HOURS
+  return hours
 }
 
 // ---------------------------------------------------------------------------
 // webServer 路由
 // ---------------------------------------------------------------------------
 
-function registerRoute(ctx, cfg) {
+function registerRoute(ctx, cfg, scheduler) {
   /** @param {any} webScoped 已拿到 webServer 的派生上下文 */
   const onWebServerReady = (webScoped) => {
     const server = webScoped.get('webServer')
@@ -68,7 +127,7 @@ function registerRoute(ctx, cfg) {
     const dispose = server.register({
       kind: 'prefix',
       path: ROUTE_PREFIX,
-      handler: (req, res) => handleRoute(req, res, ctx, cfg),
+      handler: (req, res) => handleRoute(req, res, cfg, scheduler),
     })
     return () => safeCall(dispose)
   }
@@ -93,10 +152,10 @@ function registerRoute(ctx, cfg) {
  * 路由总入口。任何异常都收敛成 JSON，不向 webServer 抛。
  * @param {any} req node IncomingMessage
  * @param {any} res node ServerResponse
- * @param {any} ctx 插件上下文（用于按需取 schedule）
  * @param {{timeZone:string, promptPrefix:string, peakWindows?:Array<{start:number,end:number}>, peakHolidays?:string[]}} cfg
+ * @param {any} scheduler lib/scheduler.js 的实例
  */
-async function handleRoute(req, res, ctx, cfg) {
+async function handleRoute(req, res, cfg, scheduler) {
   try {
     if (String(req?.method ?? '').toUpperCase() !== 'POST') {
       return sendJson(res, 405, fail('method_not_allowed', '仅支持 POST 请求'))
@@ -122,15 +181,15 @@ async function handleRoute(req, res, ctx, cfg) {
       case '/config':
       case '/presets':
         // 两个子路径同体：/config 语义更直白，/presets 是 UI 首屏用的别名。
-        return sendJson(res, 200, buildPresetsPayload(cfg))
+        return sendJson(res, 200, buildPresetsPayload(cfg, scheduler.now()))
       case '/phase':
-        return sendJson(res, 200, phaseLookup(body, cfg))
+        return sendJson(res, 200, phaseLookup(body, cfg, scheduler.now()))
+      case '/status':
+        return sendJson(res, 200, statusPayload(body, cfg, scheduler))
       case '/create':
-        return sendJson(res, 200, await createSchedule(body, ctx, cfg))
-      case '/list':
-        return sendJson(res, 200, await listSchedules(body, ctx, cfg))
-      case '/delete':
-        return sendJson(res, 200, await deleteSchedule(body, ctx))
+        return sendJson(res, 200, createTaskForSession(body, cfg, scheduler, 'client'))
+      case '/cancel':
+        return sendJson(res, 200, cancelPayload(body, scheduler))
       default:
         return sendJson(res, 404, fail('unknown_subpath', `未知子路径：${subPath}`))
     }
@@ -211,7 +270,7 @@ function readSubPath(reqUrl) {
 }
 
 // ---------------------------------------------------------------------------
-// 峰谷快照（/presets、/list、/phase 共用）
+// 峰谷快照（/presets、/status、/phase 共用）
 // ---------------------------------------------------------------------------
 
 const alignSecond = (ms) => Math.floor(ms / 1000) * 1000
@@ -279,10 +338,10 @@ function buildOffPeakNote(peak, timeZone, phase, windowsLocal) {
 }
 
 // ---------------------------------------------------------------------------
-// /config 与 /presets
+// /config 与 /presets（字段与上一版保持完全一致）
 // ---------------------------------------------------------------------------
 
-function buildPresetsPayload(pluginCfg, nowMs = Date.now()) {
+function buildPresetsPayload(pluginCfg, nowMs) {
   const timeZone = pluginCfg.timeZone
   const snapshot = buildPeakSnapshot(pluginCfg, nowMs)
   const windowsLocal = windowTexts(snapshot.peak, timeZone, nowMs)
@@ -309,14 +368,14 @@ function buildPresetsPayload(pluginCfg, nowMs = Date.now()) {
 }
 
 // ---------------------------------------------------------------------------
-// /phase
+// /phase（保留不变）
 // ---------------------------------------------------------------------------
 
 /**
  * 查某个时刻的相位。请求：{ date?, time?, at? }（都不给则用现在）。
  * date/time 按展示时区解释；at 为带偏移的 RFC3339。
  */
-function phaseLookup(body, pluginCfg, nowMs = Date.now()) {
+function phaseLookup(body, pluginCfg, nowMs) {
   const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
   const timeZone = pluginCfg.timeZone
 
@@ -357,232 +416,154 @@ function phaseLookup(body, pluginCfg, nowMs = Date.now()) {
 }
 
 // ---------------------------------------------------------------------------
-// /create
+// 任务视图（/status、/create、工具共用）
 // ---------------------------------------------------------------------------
 
-async function createSchedule(body, ctx, pluginCfg, signal) {
-  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+/** 原始 task -> 对外视图（fireAtLocal / phase 是展示用的派生字段）。 */
+function buildTaskView(task, cfg) {
+  if (!task) return null
+  return {
+    id: task.id,
+    sessionId: task.sessionId,
+    prompt: task.prompt,
+    title: task.title,
+    fireAtMs: task.fireAtMs,
+    fireAtLocal: formatInZone(task.fireAtMs, cfg.timeZone),
+    phase: phaseAt(task.fireAtMs, resolvePeakConfig(cfg)).phase,
+    createdAtMs: task.createdAtMs,
+    source: task.source,
+  }
+}
 
+function buildLastView(last, cfg) {
+  if (!last) return null
+  return {
+    atMs: last.atMs,
+    atLocal: formatInZone(last.atMs, cfg.timeZone),
+    ok: last.ok === true,
+    kind: last.kind,
+    error: last.error ?? null,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// /status
+// ---------------------------------------------------------------------------
+
+function statusPayload(body, cfg, scheduler) {
+  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
   const sessionId = textValue(input.sessionId)
   if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
+  return buildStatusPayload(sessionId, cfg, scheduler)
+}
 
-  const rawPrompt = typeof input.prompt === 'string' ? input.prompt : ''
-  if (!rawPrompt.trim()) return fail('invalid_prompt', 'prompt 不能为空')
+function buildStatusPayload(sessionId, cfg, scheduler) {
+  const nowMs = scheduler.now()
+  const snapshot = buildPeakSnapshot(cfg, nowMs)
+  return {
+    ok: true,
+    task: buildTaskView(scheduler.getTask(sessionId), cfg),
+    last: buildLastView(scheduler.getLast(sessionId), cfg),
+    phaseNow: snapshot.phaseNow,
+    nextOffPeak: snapshot.nextOffPeak,
+  }
+}
 
-  const title = deriveTitle(input.title, rawPrompt)
-  const prompt = pluginCfg.promptPrefix ? `${pluginCfg.promptPrefix}\n${rawPrompt}` : rawPrompt
+// ---------------------------------------------------------------------------
+// /create（HTTP 与工具共用同一函数）
+// ---------------------------------------------------------------------------
 
-  const timeZone = pluginCfg.timeZone
-  const nowMs = Date.now()
-  const peak = resolvePeakConfig(pluginCfg)
+/**
+ * 解析目标时刻（与上一版时间语义一致）：
+ * when:'offpeak' -> nextOffPeakStart；when:'now' -> now+60s；
+ * at（RFC3339）容错直传；否则 date + time（展示时区）。
+ * @returns {{ok:true, fireAtMs:number} | {ok:false, code:string, message:string}}
+ */
+function resolveFireAtMs(input, nowMs, cfg) {
+  const timeZone = cfg.timeZone
   const when = textValue(input.when)
   const isoAt = typeof input.at === 'string' ? input.at.trim() : ''
 
-  let at
-  let targetAtMs
   if (when === 'offpeak' || when === 'now') {
-    // 服务端算时间：
-    // - offpeak = 下一个谷时（保证目标不是峰时；若 now+60s 会跨进峰时，顺延到真正的谷时起点）
-    // - now = 尽快（now+60s；允许落进峰时，语义就是「现在发」）
+    const peak = resolvePeakConfig(cfg)
     const target =
       when === 'offpeak'
         ? nextOffPeakStart(nowMs, peak) ?? alignSecond(nowMs + MS_PER_MINUTE)
         : alignSecond(nowMs + MS_PER_MINUTE)
     if (!Number.isFinite(target)) return fail('peak_unavailable', '无法计算目标时间')
-    const local = formatInZone(target, timeZone)
-    at = { date: local.date, time: local.time, time_zone: timeZone }
-    targetAtMs = target
-  } else if (isoAt) {
-    // 容错路径：带偏移的 RFC3339 字符串原样交给 schedule。
+    return { ok: true, fireAtMs: target }
+  }
+
+  if (isoAt) {
     const parsed = Date.parse(isoAt)
     if (Number.isNaN(parsed)) {
       return fail('invalid_time', 'at 必须是带时区偏移的 RFC3339 字符串，或改用 date+time')
     }
-    at = isoAt
-    targetAtMs = parsed
-  } else {
-    const date = normalizeDateString(input.date)
-    if (!date) return fail('invalid_time', 'date 必须是合法的 YYYY-MM-DD')
-    const time = normalizeLocalTime(input.time)
-    if (!time) return fail('invalid_time', 'time 必须是合法的 HH:MM 或 HH:MM:SS')
-    at = { date, time, time_zone: timeZone }
-    targetAtMs = instantFromWallClock(date, time, timeZone)
+    return { ok: true, fireAtMs: parsed }
   }
 
-  const schedule = getSchedule(ctx)
-  if (!schedule) return fail('schedule_unavailable', 'schedule 服务不可用')
-
-  // 一个会话同一时间只允许一条 active 定时消息：下一条提示词必须等上一条 agent
-  // 回复之后才写得出来，多条排着只会乱。检查 + 创建是两步（schedule 服务自身有
-  // 串行队列，但极端并发下仍可能两条同时通过检查）；这个窄窗口接受，客户端是
-  // 串行操作的，单请求内顺序严格：先查 -> 必要时先删 -> 再建。
-  const replace = input.replace === true
-  let active = []
-  try {
-    active = await listActiveForSession(schedule, sessionId)
-  } catch (error) {
-    return fail(errorCodeOf(error, 'list_failed'), errorMessage(error))
-  }
-
-  if (active.length > 0 && !replace) {
-    // 直接拒绝，不建任何东西。
-    return fail('already_scheduled', '本会话已有一条定时消息，先取消或替换它。')
-  }
-
-  if (active.length > 0) {
-    // replace:true：先清掉该会话所有 active（历史遗留的多条也一起清）。
-    // 某个删除失败也要继续尝试其余；全部尝试完仍有失败则报错，绝不带着
-    // 半删状态去创建新的。
-    const failures = []
-    for (const item of active) {
-      try {
-        const result = await schedule.delete({ sessionId, id: item.id })
-        if (!result || result.deleted !== true) {
-          failures.push(errorMessage(result && result.code ? result.code : 'delete_failed'))
-        }
-      } catch (error) {
-        failures.push(errorMessage(error))
-      }
-    }
-    if (failures.length > 0) {
-      return fail('replace_failed', `替换旧定时消息失败：${failures[0]}`)
-    }
-  }
-
-  try {
-    const record = await schedule.create(sessionId, { prompt, title, at }, signal)
-    const phase = Number.isFinite(targetAtMs) ? phaseAt(targetAtMs, peak).phase : null
-    return { ok: true, record: { ...pickCreatedRecord(record), phase } }
-  } catch (error) {
-    return fail(errorCodeOf(error, 'create_failed'), errorMessage(error))
-  }
+  const date = normalizeDateString(input.date)
+  if (!date) return fail('invalid_time', 'date 必须是合法的 YYYY-MM-DD')
+  const time = normalizeLocalTime(input.time)
+  if (!time) return fail('invalid_time', 'time 必须是合法的 HH:MM 或 HH:MM:SS')
+  const fireAtMs = instantFromWallClock(date, time, timeZone)
+  if (!Number.isFinite(fireAtMs)) return fail('invalid_time', '时间非法')
+  return { ok: true, fireAtMs }
 }
 
 /**
- * 列出某会话当前的 active 定时任务。
- * 优先用 schedule.list({sessionId})（会话级 API），没有就 catalog 过滤。
- * @returns {Promise<Array<{id: string, status: string|undefined}>>}
+ * 创建（或 replace）某会话的定时任务。HTTP 与工具共用。
+ * @param {any} input { sessionId, prompt, title?, when?, date?, time?, at?, replace? }
+ * @param {'client'|'agent'} source
  */
-async function listActiveForSession(schedule, sessionId) {
-  const rows =
-    typeof schedule.list === 'function'
-      ? await schedule.list({ sessionId })
-      : await schedule.catalog()
-  return (Array.isArray(rows) ? rows : [])
-    .filter((row) => row && typeof row === 'object')
-    // list() 可能不带 sessionId 字段；带的话再核一次，避免拿到别的会话。
-    .filter((row) => !row.sessionId || row.sessionId === sessionId)
-    .filter((row) => row.status !== 'inactive')
-    .map((row) => ({ id: textValue(row.id), status: row.status }))
-    .filter((row) => row.id)
-}
+function createTaskForSession(input, cfg, scheduler, source) {
+  const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
 
-function pickCreatedRecord(record) {
-  const source = record && typeof record === 'object' ? record : {}
-  return {
-    id: textValue(source.id),
-    kind: typeof source.kind === 'string' && source.kind ? source.kind : 'at',
-    title: typeof source.title === 'string' ? source.title : '',
-    prompt: typeof source.prompt === 'string' ? source.prompt : '',
-    scheduledAt: scheduledAtValue(source.scheduledAt),
-  }
-}
-
-/** scheduledAt 统一成字符串（服务端一般给 ISO 字符串；容错数字/Date）。 */
-function scheduledAtValue(value) {
-  if (typeof value === 'string') return value
-  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString()
-  if (typeof value === 'number' && Number.isFinite(value)) return new Date(value).toISOString()
-  return ''
-}
-
-// ---------------------------------------------------------------------------
-// /list
-// ---------------------------------------------------------------------------
-
-async function listSchedules(body, ctx, pluginCfg, nowMs = Date.now()) {
-  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
-  const sessionId = textValue(input.sessionId)
-
-  const schedule = getSchedule(ctx)
-  if (!schedule) return fail('schedule_unavailable', 'schedule 服务不可用')
-
-  try {
-    const catalog = await schedule.catalog()
-    const rows = Array.isArray(catalog) ? catalog : []
-    const items = rows
-      .filter((row) => row && typeof row === 'object')
-      // 带 sessionId 时只返回该会话；不带时返回全部。
-      .filter((row) => (sessionId ? row.sessionId === sessionId : true))
-      .map(pickListItem)
-    // 顺手带上当前相位，工具跑一次 list 就知道现在是不是谷价。
-    const snapshot = buildPeakSnapshot(pluginCfg, nowMs)
-    return {
-      ok: true,
-      items,
-      phaseNow: snapshot.phaseNow,
-      nextOffPeak: snapshot.nextOffPeak,
-    }
-  } catch (error) {
-    return fail(errorCodeOf(error, 'list_failed'), errorMessage(error))
-  }
-}
-
-/** 字段顺序固定：id, kind, title, prompt, scheduledAt, sessionId, status, [lastDelivery]。 */
-function pickListItem(row) {
-  const item = {
-    id: textValue(row.id),
-    kind: typeof row.kind === 'string' && row.kind ? row.kind : 'at',
-    title: typeof row.title === 'string' ? row.title : '',
-    prompt: typeof row.prompt === 'string' ? row.prompt : '',
-    scheduledAt: scheduledAtValue(row.scheduledAt),
-    sessionId: textValue(row.sessionId),
-    status: row.status === 'inactive' ? 'inactive' : 'active',
-  }
-  const delivery = row.lastDelivery
-  if (delivery && typeof delivery === 'object') {
-    item.lastDelivery = {
-      scheduledAt: delivery.scheduledAt ?? null,
-      deliveredAt: delivery.deliveredAt ?? null,
-      messageId: delivery.messageId ?? null,
-    }
-  }
-  return item
-}
-
-// ---------------------------------------------------------------------------
-// /delete
-// ---------------------------------------------------------------------------
-
-async function deleteSchedule(body, ctx) {
-  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
-  const sessionId = textValue(input.sessionId)
-  const id = textValue(input.id)
+  const sessionId = textValue(raw.sessionId)
   if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
-  if (!id) return fail('invalid_id', 'id 必须是非空字符串')
 
-  const schedule = getSchedule(ctx)
-  if (!schedule) return fail('schedule_unavailable', 'schedule 服务不可用')
+  const rawPrompt = typeof raw.prompt === 'string' ? raw.prompt : ''
+  if (!rawPrompt.trim()) return fail('invalid_prompt', 'prompt 不能为空')
 
-  try {
-    const result = await schedule.delete({ sessionId, id })
-    if (result && result.deleted === true) return { ok: true, deleted: true }
-    const code = result && typeof result.code === 'string' ? result.code : 'schedule_not_found'
-    return fail(code, code === 'schedule_not_found' ? '未找到该定时提醒' : '取消定时提醒失败')
-  } catch (error) {
-    return fail(errorCodeOf(error, 'delete_failed'), errorMessage(error))
-  }
+  const title = deriveTitle(raw.title, rawPrompt)
+  const nowMs = scheduler.now()
+  const resolved = resolveFireAtMs(raw, nowMs, cfg)
+  if (!resolved.ok) return resolved
+  if (!(resolved.fireAtMs > nowMs)) return fail('not_future', '定时时间必须在将来')
+
+  // 单条限制与 replace 在 scheduler 里统一处理（HTTP 与工具完全同一条路径）。
+  const result = scheduler.createTask({
+    sessionId,
+    prompt: rawPrompt,
+    title,
+    fireAtMs: resolved.fireAtMs,
+    source,
+    replace: raw.replace === true,
+  })
+  if (!result.ok) return result
+  return { ok: true, task: buildTaskView(result.task, cfg) }
+}
+
+// ---------------------------------------------------------------------------
+// /cancel
+// ---------------------------------------------------------------------------
+
+function cancelPayload(body, scheduler) {
+  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+  const sessionId = textValue(input.sessionId)
+  if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
+  return scheduler.cancelTask(sessionId)
 }
 
 // ---------------------------------------------------------------------------
 // agent 工具 prompt_schedule
 // ---------------------------------------------------------------------------
 
-function registerTool(ctx, cfg) {
+function registerTool(ctx, cfg, scheduler) {
   const onToolsReady = (toolsScoped) => {
     const tools = toolsScoped.get('tools')
     if (!tools || typeof tools.register !== 'function') return undefined
-    const dispose = tools.register(buildToolDefinition(ctx, cfg))
+    const dispose = tools.register(buildToolDefinition(ctx, cfg, scheduler))
     return () => safeCall(dispose)
   }
 
@@ -603,29 +584,28 @@ function registerTool(ctx, cfg) {
 
 /**
  * @param {any} ctx
- * @param {{timeZone:string, promptPrefix:string, peakWindows?:Array<{start:number,end:number}>, peakHolidays?:string[]}} cfg
+ * @param {{timeZone:string, promptPrefix:string}} cfg
+ * @param {any} scheduler
  */
-function buildToolDefinition(ctx, cfg) {
+function buildToolDefinition(ctx, cfg, scheduler) {
   return {
     name: TOOL_NAME,
     description:
-      '管理本会话的定时提示词（一次性提醒）：到点后由 DSH 的提醒引擎把提示词投递回会话并自动开跑。' +
-      '峰谷按 DeepSeek 官方规则（与 cost-meter 插件一致）：峰时为 UTC 01:00–04:00、06:00–10:00（北京时间 09:00–12:00、14:00–18:00），' +
-      '其余时段、北京时间周末与中国法定节假日全天为谷价（谷时半价），规则随 cost-meter 的峰谷配置变化。' +
-      'action=create：优先传 when:"offpeak" 让服务端自动选下一个谷时（不用自己算时区/峰谷）；' +
-      `也可显式传 date+time（按展示时区 ${cfg.timeZone} 解释），或传 RFC3339 的 at。` +
-      '同一会话同一时间只允许一条定时消息：已有 active 时 create 返回 already_scheduled；' +
-      '要换时间/换内容请传 replace:true（先删掉该会话所有 active 再建新的）。' +
-      '不传 sessionId 时默认当前会话；action=list 列出定时提示词（默认当前会话）并顺带返回当前相位；' +
-      'action=cancel 按 id 取消。所有失败都返回 {ok:false, code, message}，不抛错。',
+      '管理本会话的定时提示词（一次性提醒）。到点后插件会以**普通用户消息**把提示词投递回会话并开启新一轮对话' +
+      '（走 sessionController，不走自动化/提醒引擎，没有 [SCHEDULE REMINDER] 之类的 framing）。' +
+      '同一会话同一时间只允许一条定时消息：已有 active 时 create 返回 already_scheduled，换时间/换内容请传 replace:true。' +
+      'action=create 新建；action=status（list 是别名）查看当前任务、上次投递结果与当前峰谷相位；action=cancel 取消。' +
+      'create 优先传 when:"offpeak" 让服务端自动选下一个谷时（不用自己算时区/峰谷），也可显式传 date+time' +
+      `（按展示时区 ${cfg.timeZone} 解释）或 when:"now"（尽快）。` +
+      '不传 sessionId 时默认当前会话。所有失败都返回 {ok:false, code, message}，不抛错。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         action: {
           type: 'string',
-          enum: ['list', 'create', 'cancel'],
-          description: 'list 列出、create 新建、cancel 取消',
+          enum: ['status', 'list', 'create', 'cancel'],
+          description: 'status/list 查看、create 新建、cancel 取消',
         },
         prompt: { type: 'string', description: 'create 用：到点要投递回会话的提示词' },
         title: { type: 'string', description: 'create 用：标题，缺省取 prompt 首行' },
@@ -640,12 +620,11 @@ function buildToolDefinition(ctx, cfg) {
         replace: {
           type: 'boolean',
           description:
-            'create 用：true=先删掉该会话已有的定时消息再建（换时间/换内容）；缺省 false，已有定时消息时返回 already_scheduled',
+            'create 用：true=先清掉该会话已有的定时消息再建（换时间/换内容）；缺省 false，已有定时消息时返回 already_scheduled',
         },
-        id: { type: 'string', description: 'cancel 用：定时提醒的 id' },
         sessionId: {
           type: 'string',
-          description: '可选：目标会话 id，缺省用当前会话（list 时不传则列出全部会话）',
+          description: '可选：目标会话 id，缺省用当前会话',
         },
       },
       required: ['action'],
@@ -656,7 +635,7 @@ function buildToolDefinition(ctx, cfg) {
     },
     async execute(args, exec) {
       try {
-        return await runTool(args, exec, ctx, cfg)
+        return runTool(args, exec, cfg, scheduler)
       } catch (error) {
         // 工具不允许把异常抛回模型。
         return fail('tool_failed', errorMessage(error))
@@ -665,39 +644,26 @@ function buildToolDefinition(ctx, cfg) {
   }
 }
 
-async function runTool(args, exec, ctx, cfg) {
+function runTool(args, exec, cfg, scheduler) {
   const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
   const action = textValue(input.action)
   const execSessionId = readExecSessionId(exec)
-  const signal = exec && typeof exec === 'object' ? exec.signal : undefined
   const sessionId = textValue(input.sessionId) || execSessionId
 
-  if (action === 'list') {
-    return listSchedules({ sessionId }, ctx, cfg)
+  if (action === 'status' || action === 'list') {
+    if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
+    return buildStatusPayload(sessionId, cfg, scheduler)
   }
   if (action === 'create') {
-    return createSchedule(
-      {
-        sessionId,
-        prompt: input.prompt,
-        title: input.title,
-        when: input.when,
-        date: input.date,
-        time: input.time,
-        at: input.at,
-        replace: input.replace,
-      },
-      ctx,
-      cfg,
-      signal,
-    )
+    return createTaskForSession({ ...input, sessionId }, cfg, scheduler, 'agent')
   }
   if (action === 'cancel') {
-    return deleteSchedule({ sessionId, id: input.id }, ctx)
+    if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
+    return scheduler.cancelTask(sessionId)
   }
   return fail(
     'invalid_action',
-    `action 必须是 list / create / cancel，收到：${action || '(空)'}`,
+    `action 必须是 status / list / create / cancel，收到：${action || '(空)'}`,
   )
 }
 
@@ -714,22 +680,8 @@ function readExecSessionId(exec) {
 // 共用小工具
 // ---------------------------------------------------------------------------
 
-function getSchedule(ctx) {
-  try {
-    const schedule = ctx?.get?.('schedule')
-    return schedule && typeof schedule.create === 'function' ? schedule : undefined
-  } catch {
-    return undefined
-  }
-}
-
 function fail(code, message) {
   return { ok: false, code: String(code || 'error'), message: String(message || '') }
-}
-
-function errorCodeOf(error, fallback) {
-  const code = error && typeof error === 'object' ? error.code : undefined
-  return typeof code === 'string' && code ? code : fallback
 }
 
 function errorMessage(error) {

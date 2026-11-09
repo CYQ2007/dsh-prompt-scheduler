@@ -1,40 +1,39 @@
 /**
- * Host 侧冒烟测试（不依赖 DSH 运行时）：
- * 用假 ctx 捕获 webServer 路由 handler 和 tools 注册的工具定义，
- * 再用假 req/res 流走一遍 /config /presets /phase /create /list /delete 以及协议层错误。
+ * Host 侧冒烟测试（v4 架构：插件自持计时器 + 落盘 + sessionController.prompt 投递）。
  *
- * 主实例用插件 config 强制覆盖 peakWindows / peakHolidays，保证断言与机器上的
- * cost-meter 账本无关；另有一个不覆盖的实例验证账本/builtin 数据源路径。
+ * 不依赖 DSH 运行时：
+ * - 假 webServer / tools / ctx（含 ctx.effect / ctx.emit）
+ * - 假 sessionController（记录 prompt 调用参数，可模拟失败）
+ * - 可注入的时钟与计时器（lib/scheduler.js 的 runtime 钩子）
+ * - 每个场景用独立的 $DSH_HOME 沙箱目录，验证 tasks.json 的落盘 / 重载 / 损坏兜底
  *
- * 运行：node test/host-smoke.mjs
+ * 运行：node test/host-smoke.mjs（沙箱里不要用 node --test 的 runner）
  */
 
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 
 import { apply, inject } from '../index.js'
-import {
-  DEFAULT_PEAK_EFFECTIVE_AT,
-  DEFAULT_PEAK_HOLIDAYS,
-  DEFAULT_PEAK_WINDOWS,
-  WEEKEND_OFFPEAK_EFFECTIVE_AT,
-  nextOffPeakStart,
-  phaseAt,
-} from '../lib/peak.js'
+import { DEFAULT_PEAK_HOLIDAYS, DEFAULT_PEAK_WINDOWS } from '../lib/peak.js'
+import { configureSchedulerRuntime, resetSchedulerRuntime } from '../lib/scheduler.js'
 import { formatInZone } from '../lib/time.js'
 
 const ROUTE_PREFIX = '/__dsh-prompt-scheduler'
 const CSRF_HEADERS = { 'x-dsh-prompt-scheduler': '1' }
 const PHASE_LABEL = { peak: '峰时', offpeak: '谷时', base: '平价' }
-
-/** 主实例的峰谷配置（与 OVERRIDE_CONFIG 一致，供独立断言相位用）。 */
-const OVERRIDE_PEAK_CFG = {
-  windows: DEFAULT_PEAK_WINDOWS,
-  holidays: DEFAULT_PEAK_HOLIDAYS,
-  effectiveAtMs: Date.parse(DEFAULT_PEAK_EFFECTIVE_AT),
-  weekendEffectiveAtMs: Date.parse(WEEKEND_OFFPEAK_EFFECTIVE_AT),
-  peakEnabled: true,
+const OVERRIDE_CONFIG = {
+  timeZone: 'Asia/Shanghai',
+  promptPrefix: '【定时】',
+  peakWindows: DEFAULT_PEAK_WINDOWS,
+  peakHolidays: DEFAULT_PEAK_HOLIDAYS,
 }
+
+const TEST_DIR = path.dirname(fileURLToPath(import.meta.url))
+const TMP_ROOT = path.join(TEST_DIR, '.tmp-smoke')
+const ORIGINAL_DSH_HOME = process.env.DSH_HOME
 
 let passCount = 0
 const failures = []
@@ -60,96 +59,123 @@ function checkEqual(label, actual, expected) {
   }
 }
 
+const isDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+const isTime = (value) => typeof value === 'string' && /^\d{2}:\d{2}:\d{2}$/.test(value)
+
 // ---------------------------------------------------------------------------
-// 假 schedule 服务（内存实现，签名与 @deepseek-ai/dsh-schedule 的 v1 子集一致）
+// 可注入的假时钟 / 计时器 / UUID
 // ---------------------------------------------------------------------------
 
-function createFakeSchedule() {
-  const records = []
-  const calls = { create: [], delete: [] }
-  const failDeleteIds = new Set()
-  let counter = 0
+/** 北京 2026-11-04 20:00:00（谷时，下一次峰时是次日 09:00 北京）。 */
+let fakeNowMs = Date.parse('2026-11-04T12:00:00Z')
+const fakeTimers = new Map()
+let fakeTimerHandle = 1
+let fakeUuid = 0
 
+configureSchedulerRuntime({
+  now: () => fakeNowMs,
+  setTimeout: (fn, ms) => {
+    const handle = fakeTimerHandle
+    fakeTimerHandle += 1
+    fakeTimers.set(handle, { fn, dueAt: fakeNowMs + Math.max(0, Number(ms) || 0) })
+    return handle
+  },
+  clearTimeout: (handle) => {
+    fakeTimers.delete(handle)
+  },
+  randomUUID: () => {
+    fakeUuid += 1
+    return `uuid-${fakeUuid}`
+  },
+})
+
+async function flush() {
+  await new Promise((resolve) => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
+}
+
+/** 推进假时钟并触发到期的计时器（按到期顺序）。 */
+async function advanceBy(ms) {
+  const target = fakeNowMs + ms
+  for (;;) {
+    const due = [...fakeTimers.entries()]
+      .filter(([, timer]) => timer.dueAt <= target)
+      .sort((a, b) => a[1].dueAt - b[1].dueAt)
+    if (due.length === 0) break
+    const [handle, timer] = due[0]
+    fakeTimers.delete(handle)
+    if (timer.dueAt > fakeNowMs) fakeNowMs = timer.dueAt
+    try {
+      timer.fn()
+    } catch (error) {
+      console.error('计时器回调抛错', error)
+    }
+    await flush()
+  }
+  fakeNowMs = target
+  await flush()
+}
+
+function pendingTimers() {
+  return [...fakeTimers.values()].map((timer) => ({ dueAt: timer.dueAt, inMs: timer.dueAt - fakeNowMs }))
+}
+
+function clearFakeTimers() {
+  fakeTimers.clear()
+}
+
+// ---------------------------------------------------------------------------
+// 假 sessionController / ctx / req / res
+// ---------------------------------------------------------------------------
+
+function createFakeSessionController(options = {}) {
+  let failuresLeft = Number(options.failures) || 0
+  const calls = []
+  const signals = []
   return {
-    records,
     calls,
-    failDeleteIds,
-    /** 直接塞一条历史遗留记录（模拟旧数据/极端并发），绕过插件的"单条"检查。 */
-    seed(sessionId, overrides = {}) {
-      const id = overrides.id || `seed-${++counter}`
-      const record = {
-        id,
-        kind: 'at',
-        title: overrides.title || '历史任务',
-        prompt: overrides.prompt || '历史提示词',
-        scheduledAt: overrides.scheduledAt || '2026-12-01T00:00:00',
-        sessionId,
-        status: overrides.status || 'active',
-      }
-      records.push(record)
-      return record
+    signals,
+    failNext(count = 1) {
+      failuresLeft = count
     },
-    async create(sessionId, request) {
-      calls.create.push({ sessionId, request })
-      if (!request || typeof request !== 'object') {
-        throw Object.assign(new Error('缺少 request'), { code: 'invalid_rule' })
-      }
-      const at = request.at
-      const scheduledAt =
-        typeof at === 'string'
-          ? at
-          : at && typeof at === 'object'
-            ? `${at.date}T${at.time}`
-            : null
-      if (!scheduledAt) throw Object.assign(new Error('缺少 at'), { code: 'invalid_rule' })
-      const id = `sched-${++counter}`
-      const record = {
-        id,
-        kind: 'at',
-        title: request.title,
-        prompt: request.prompt,
-        scheduledAt,
-        sessionId,
-        status: 'active',
-      }
-      records.push(record)
-      return { id, kind: 'at', title: record.title, prompt: record.prompt, scheduledAt }
+    succeed() {
+      failuresLeft = 0
     },
-    async catalog() {
-      return records.map((record) => ({ ...record }))
-    },
-    async list({ sessionId }) {
-      return records
-        .filter((record) => record.sessionId === sessionId && record.status === 'active')
-        .map((record) => ({ ...record }))
-    },
-    async delete({ sessionId, id }) {
-      calls.delete.push({ sessionId, id })
-      if (failDeleteIds.has(id)) {
-        throw Object.assign(new Error(`模拟删除失败：${id}`), { code: 'delete_failed' })
+    /**
+     * 第二个参数 signal 是 dsh `sessionController.prompt(request, signal)` 的必需参数
+     * （内部会 signal.throwIfAborted()），这里直接断言它的形状，缺了就抛错。
+     */
+    async prompt(request, signal) {
+      calls.push(request)
+      signals.push(signal)
+      assert.ok(signal, 'sessionController.prompt 缺少第二个参数 signal')
+      assert.equal(typeof signal.throwIfAborted, 'function', 'signal 必须是 AbortSignal')
+      assert.equal(typeof signal.addEventListener, 'function', 'signal 必须是 AbortSignal')
+      assert.equal(typeof signal.aborted, 'boolean', 'signal 必须是 AbortSignal')
+
+      if (options.hang) {
+        // 模拟宿主卡住：只有被 abort 时才结束（验证 stop()/超时能取消）。
+        return new Promise((_resolve, reject) => {
+          if (signal.aborted) {
+            reject(new Error('aborted'))
+            return
+          }
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+        })
       }
-      const index = records.findIndex((record) => record.id === id && record.sessionId === sessionId)
-      if (index < 0) return { id, deleted: false, code: 'schedule_not_found' }
-      const [removed] = records.splice(index, 1)
-      return { id: removed.id, deleted: true }
+      if (failuresLeft > 0) {
+        failuresLeft -= 1
+        throw new Error('sessionController 模拟失败')
+      }
+      return { accepted: true }
     },
   }
 }
 
-/** 某会话当前的 active 记录（测试断言用）。 */
-function activeFor(fakeSchedule, sessionId) {
-  return fakeSchedule.records.filter(
-    (record) => record.sessionId === sessionId && record.status === 'active',
-  )
-}
-
-// ---------------------------------------------------------------------------
-// 假 Cordis ctx / webServer / tools
-// ---------------------------------------------------------------------------
-
-function createFakeCtx({ schedule }) {
+function createFakeCtx({ sessionController } = {}) {
   const disposers = []
-  const state = { route: null, tool: null, routeDisposed: false, toolDisposed: false }
+  const state = { route: null, tool: null, routeDisposed: false, toolDisposed: false, events: [] }
 
   const webServer = {
     register(route) {
@@ -160,7 +186,6 @@ function createFakeCtx({ schedule }) {
       }
     },
   }
-
   const tools = {
     register(definition) {
       state.tool = definition
@@ -173,26 +198,43 @@ function createFakeCtx({ schedule }) {
 
   const ctx = {
     get(name) {
-      if (name === 'schedule') return schedule
+      if (name === 'sessionController') return sessionController
       if (name === 'webServer') return webServer
       if (name === 'tools') return tools
       return undefined
     },
     inject(dependencies, callback) {
       if (!Array.isArray(dependencies)) throw new Error('ctx.inject 的依赖必须是数组')
-      // 模拟「服务已就绪」：同步执行回调并收集它返回的清理函数。
       const cleanup = callback(ctx)
       if (typeof cleanup === 'function') disposers.push(cleanup)
       return () => {}
     },
+    effect(callback) {
+      const cleanup = callback()
+      if (typeof cleanup === 'function') disposers.push(cleanup)
+      return () => {}
+    },
+    emit(name, payload) {
+      state.events.push({ name, payload })
+    },
   }
 
-  return { ctx, state, disposers }
+  const api = {
+    ctx,
+    state,
+    /** 模拟插件卸载：执行所有清理函数。 */
+    disposeAll() {
+      for (const cleanup of disposers.splice(0)) {
+        try {
+          cleanup()
+        } catch (error) {
+          console.error('清理函数抛错', error)
+        }
+      }
+    },
+  }
+  return api
 }
-
-// ---------------------------------------------------------------------------
-// 假 req / res
-// ---------------------------------------------------------------------------
 
 function makeReq({ body, rawBody, method = 'POST', headers = {}, url = '/' } = {}) {
   const chunks =
@@ -244,732 +286,729 @@ async function callRoute(handler, subPath, body, options = {}) {
   return { status: res.status, headers: res.headers, body: parsed }
 }
 
-const isDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-const isTime = (value) => typeof value === 'string' && /^\d{2}:\d{2}:\d{2}$/.test(value)
+// ---------------------------------------------------------------------------
+// 每个场景独立的 $DSH_HOME 沙箱
+// ---------------------------------------------------------------------------
 
-/** nextOffPeak / nextPeak 对象形状。 */
-function isTargetAt(value) {
-  return (
-    Boolean(value) &&
-    Number.isFinite(value.atMs) &&
-    typeof value.at === 'string' &&
-    isDate(value.date) &&
-    isTime(value.time) &&
-    Number.isFinite(value.minutesUntil)
+function makeHome(name) {
+  const home = path.join(TMP_ROOT, name)
+  fs.mkdirSync(home, { recursive: true })
+  return home
+}
+
+function tasksFileFor(home) {
+  return path.join(home, 'storages', 'prompt-scheduler', 'tasks.json')
+}
+
+function readTasksFile(home) {
+  return JSON.parse(fs.readFileSync(tasksFileFor(home), 'utf8'))
+}
+
+function writeTasksFile(home, state) {
+  const file = tasksFileFor(home)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(state), 'utf8')
+}
+
+function makeTaskRecord(overrides = {}) {
+  return {
+    id: overrides.id || 'ps-seeded-1',
+    sessionId: overrides.sessionId || 'sess-seeded',
+    prompt: overrides.prompt || '种子提示词',
+    title: overrides.title || '种子任务',
+    fireAtMs: overrides.fireAtMs,
+    createdAtMs: overrides.createdAtMs ?? fakeNowMs - 3600000,
+    source: overrides.source || 'client',
+  }
+}
+
+/** 应用一个实例（会切换 process.env.DSH_HOME）。 */
+function applyInstance({ home, config = OVERRIDE_CONFIG, sessionController } = {}) {
+  process.env.DSH_HOME = home
+  const instance = createFakeCtx({ sessionController })
+  apply(instance.ctx, config)
+  return instance
+}
+
+// ---------------------------------------------------------------------------
+// 主流程
+// ---------------------------------------------------------------------------
+
+async function main() {
+  fs.rmSync(TMP_ROOT, { recursive: true, force: true })
+  fs.mkdirSync(TMP_ROOT, { recursive: true })
+
+  // =========================================================================
+  // 主实例：注册 + /presets + /phase
+  // =========================================================================
+  const homeMain = makeHome('main')
+  const controller = createFakeSessionController()
+  const mainInstance = applyInstance({ home: homeMain, sessionController: controller })
+  const { state } = mainInstance
+  const handler = state.route?.handler
+
+  check('apply 注册了 webServer 路由（kind=prefix）', state.route?.kind === 'prefix', state.route?.kind)
+  checkEqual('路由 path', state.route?.path, ROUTE_PREFIX)
+  check('路由 handler 是函数', typeof handler === 'function')
+  check('apply 注册了工具 prompt_schedule', state.tool?.name === 'prompt_schedule', state.tool?.name)
+  check('export inject 为空数组', Array.isArray(inject) && inject.length === 0, inject)
+
+  // --- /presets（/config 同体） -------------------------------------------
+  const presets = await callRoute(handler, '/presets', {})
+  console.log('[smoke] /presets.phaseNow =', JSON.stringify(presets.body?.phaseNow))
+  check('/presets 返回 200 且 ok:true', presets.status === 200 && presets.body?.ok === true, presets.body)
+  checkEqual('/presets Content-Type', presets.headers?.['Content-Type'], 'application/json; charset=utf-8')
+  checkEqual('/presets Cache-Control', presets.headers?.['Cache-Control'], 'no-store')
+  checkEqual('/presets source', presets.body?.source, 'plugin-config')
+  checkEqual('/presets timeZone', presets.body?.timeZone, 'Asia/Shanghai')
+  checkEqual('/presets nowMs = 假时钟', presets.body?.nowMs, fakeNowMs)
+  checkEqual('/presets nowLocal', presets.body?.nowLocal, { date: '2026-11-04', time: '20:00:00' })
+  checkEqual('/presets peakEnabled', presets.body?.peakEnabled, true)
+  checkEqual('/presets peakWindowsUtc', presets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
+  checkEqual('/presets peakWindowsLocal', presets.body?.peakWindowsLocal, [
+    { start: '09:00', end: '12:00' },
+    { start: '14:00', end: '18:00' },
+  ])
+  checkEqual('/presets peakHolidays', presets.body?.peakHolidays, DEFAULT_PEAK_HOLIDAYS)
+  checkEqual(
+    '/presets offPeakNote',
+    presets.body?.offPeakNote,
+    '峰时：北京时间 09:00–12:00、14:00–18:00；其余时段、周末与法定节假日全天为谷价。',
   )
-}
-
-// ---------------------------------------------------------------------------
-// 主实例（插件 config 覆盖峰谷窗口 -> 结果与 cost-meter 账本无关）
-// ---------------------------------------------------------------------------
-
-const OVERRIDE_CONFIG = {
-  timeZone: 'Asia/Shanghai',
-  promptPrefix: '【谷时任务】',
-  peakWindows: DEFAULT_PEAK_WINDOWS,
-  peakHolidays: DEFAULT_PEAK_HOLIDAYS,
-}
-
-const schedule = createFakeSchedule()
-const { ctx, state, disposers } = createFakeCtx({ schedule })
-apply(ctx, OVERRIDE_CONFIG)
-
-check('apply 注册了 webServer 路由（kind=prefix）', state.route?.kind === 'prefix', state.route?.kind)
-checkEqual('路由 path', state.route?.path, ROUTE_PREFIX)
-check('路由 handler 是函数', typeof state.route?.handler === 'function')
-check('apply 注册了工具 prompt_schedule', state.tool?.name === 'prompt_schedule', state.tool?.name)
-check('export inject 为空数组', Array.isArray(inject) && inject.length === 0, inject)
-
-const handler = state.route?.handler
-
-// --- /presets（/config 同体） ---------------------------------------------
-const presets = await callRoute(handler, '/presets', {})
-console.log('[smoke] /presets.phaseNow =', JSON.stringify(presets.body?.phaseNow))
-console.log('[smoke] /presets.nextOffPeak =', JSON.stringify(presets.body?.nextOffPeak))
-check('/presets 返回 200 且 ok:true', presets.status === 200 && presets.body?.ok === true, presets.body)
-checkEqual('/presets Content-Type', presets.headers?.['Content-Type'], 'application/json; charset=utf-8')
-checkEqual('/presets Cache-Control', presets.headers?.['Cache-Control'], 'no-store')
-checkEqual('/presets source', presets.body?.source, 'plugin-config')
-checkEqual('/presets timeZone', presets.body?.timeZone, 'Asia/Shanghai')
-check('/presets nowMs 是 number', typeof presets.body?.nowMs === 'number')
-const expectedNowLocal = formatInZone(presets.body.nowMs, 'Asia/Shanghai')
-checkEqual('/presets nowLocal 与 nowMs 在展示时区一致', presets.body?.nowLocal, expectedNowLocal)
-checkEqual('/presets peakEnabled', presets.body?.peakEnabled, true)
-checkEqual('/presets peakWindowsUtc', presets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
-checkEqual('/presets peakWindowsLocal', presets.body?.peakWindowsLocal, [
-  { start: '09:00', end: '12:00' },
-  { start: '14:00', end: '18:00' },
-])
-checkEqual('/presets peakHolidays', presets.body?.peakHolidays, DEFAULT_PEAK_HOLIDAYS)
-checkEqual(
-  '/presets offPeakNote',
-  presets.body?.offPeakNote,
-  '峰时：北京时间 09:00–12:00、14:00–18:00；其余时段、周末与法定节假日全天为谷价。',
-)
-
-const phaseNow = presets.body?.phaseNow
-check(
-  '/presets phaseNow 结构完整',
-  Boolean(phaseNow) &&
-    ['peak', 'offpeak', 'base'].includes(phaseNow.phase) &&
-    typeof phaseNow.label === 'string' &&
-    typeof phaseNow.weekend === 'boolean' &&
-    typeof phaseNow.holiday === 'boolean' &&
-    Number.isFinite(phaseNow.endsAtMs) &&
-    isDate(phaseNow.endsAtLocal?.date) &&
-    isTime(phaseNow.endsAtLocal?.time) &&
-    Number.isFinite(phaseNow.minutesUntil),
-  phaseNow,
-)
-checkEqual('/presets phaseNow.label 与相位匹配', phaseNow?.label, PHASE_LABEL[phaseNow?.phase])
-check('/presets nextOffPeak 结构', isTargetAt(presets.body?.nextOffPeak), presets.body?.nextOffPeak)
-checkEqual('/presets nextOffPeak.at 是 ISO', new Date(presets.body?.nextOffPeak?.atMs).toISOString(), presets.body?.nextOffPeak?.at)
-// nextOffPeak 必须与 when:'offpeak' 用同一个函数，且目标不能是峰时
-checkEqual(
-  '/presets nextOffPeak 与 nextOffPeakStart 一致（同一函数）',
-  presets.body?.nextOffPeak?.atMs,
-  nextOffPeakStart(presets.body.nowMs, OVERRIDE_PEAK_CFG),
-)
-check(
-  '/presets nextOffPeak 目标不是峰时',
-  phaseAt(presets.body?.nextOffPeak?.atMs, OVERRIDE_PEAK_CFG).phase !== 'peak',
-  presets.body?.nextOffPeak,
-)
-if (phaseNow?.phase === 'peak') {
-  // 契约：当前已在峰时 -> nextPeak = null
-  checkEqual('/presets 当前峰时 -> nextPeak 为 null', presets.body?.nextPeak, null)
-  checkEqual('/presets 峰时下 phaseNow.endsAtMs = 下一个谷时', phaseNow?.endsAtMs, presets.body?.nextOffPeak?.atMs)
-} else {
+  const phaseNow = presets.body?.phaseNow
   check(
-    '/presets 当前非峰时 -> nextPeak 指向峰时',
-    isTargetAt(presets.body?.nextPeak) &&
-      phaseAt(presets.body.nextPeak.atMs, OVERRIDE_PEAK_CFG).phase === 'peak',
-    presets.body?.nextPeak,
+    '/presets phaseNow 结构完整',
+    Boolean(phaseNow) &&
+      ['peak', 'offpeak', 'base'].includes(phaseNow.phase) &&
+      phaseNow.label === PHASE_LABEL[phaseNow.phase] &&
+      typeof phaseNow.weekend === 'boolean' &&
+      typeof phaseNow.holiday === 'boolean' &&
+      isDate(phaseNow.endsAtLocal?.date) &&
+      isTime(phaseNow.endsAtLocal?.time) &&
+      Number.isFinite(phaseNow.minutesUntil),
+    phaseNow,
   )
-  checkEqual('/presets 谷时下 phaseNow.endsAtMs = 下一个峰时', phaseNow?.endsAtMs, presets.body?.nextPeak?.atMs)
-}
+  checkEqual('/presets 20:00 北京 = 谷时', [phaseNow?.phase, phaseNow?.label], ['offpeak', '谷时'])
+  checkEqual(
+    '/presets 谷时结束 = 次日 09:00 北京（进峰）',
+    [phaseNow?.endsAtLocal?.date, phaseNow?.endsAtLocal?.time, phaseNow?.minutesUntil],
+    ['2026-11-05', '09:00:00', 780],
+  )
+  checkEqual(
+    '/presets nextOffPeak = now+60s',
+    [presets.body?.nextOffPeak?.atMs, presets.body?.nextOffPeak?.minutesUntil],
+    [Date.parse('2026-11-04T12:01:00Z'), 1],
+  )
+  checkEqual(
+    '/presets nextPeak = 次日 09:00 北京',
+    presets.body?.nextPeak?.atMs,
+    Date.parse('2026-11-05T01:00:00Z'),
+  )
 
-const configRes = await callRoute(handler, '/config', {})
-check('/config 返回 200 且 ok:true', configRes.status === 200 && configRes.body?.ok === true)
-checkEqual('/config 与 /presets 同体（稳定字段）', [
-  configRes.body?.source,
-  configRes.body?.timeZone,
-  configRes.body?.peakWindowsUtc,
-  configRes.body?.peakWindowsLocal,
-  configRes.body?.peakHolidays,
-  configRes.body?.offPeakNote,
-  configRes.body?.phaseNow?.phase,
-  configRes.body?.phaseNow?.label,
-], [
-  presets.body?.source,
-  presets.body?.timeZone,
-  presets.body?.peakWindowsUtc,
-  presets.body?.peakWindowsLocal,
-  presets.body?.peakHolidays,
-  presets.body?.offPeakNote,
-  presets.body?.phaseNow?.phase,
-  presets.body?.phaseNow?.label,
-])
-check(
-  '/config 也有 nowMs/nowLocal/nextPeak',
-  typeof configRes.body?.nowMs === 'number' &&
-    isDate(configRes.body?.nowLocal?.date) &&
-    (configRes.body?.nextPeak === null || isTargetAt(configRes.body?.nextPeak)),
-)
+  const configRes = await callRoute(handler, '/config', {})
+  check('/config 返回 200 且 ok:true', configRes.status === 200 && configRes.body?.ok === true)
+  checkEqual(
+    '/config 与 /presets 稳定字段一致',
+    [
+      configRes.body?.source,
+      configRes.body?.timeZone,
+      configRes.body?.peakWindowsUtc,
+      configRes.body?.peakWindowsLocal,
+      configRes.body?.peakHolidays,
+      configRes.body?.offPeakNote,
+    ],
+    [
+      presets.body?.source,
+      presets.body?.timeZone,
+      presets.body?.peakWindowsUtc,
+      presets.body?.peakWindowsLocal,
+      presets.body?.peakHolidays,
+      presets.body?.offPeakNote,
+    ],
+  )
+  const queryRes = await callRoute(handler, '/presets', {}, { url: `${ROUTE_PREFIX}/presets?cache=0` })
+  check('/presets 带查询串仍命中', queryRes.body?.ok === true, queryRes.body)
+  const slashRes = await callRoute(handler, '/config/', {})
+  check('/config 尾斜杠仍命中', slashRes.body?.ok === true, slashRes.body)
 
-// 查询串与尾斜杠都要能命中
-const queryRes = await callRoute(handler, '/presets', {}, { url: `${ROUTE_PREFIX}/presets?cache=0` })
-check('/presets 带查询串仍命中', queryRes.body?.ok === true, queryRes.body)
-const slashRes = await callRoute(handler, '/config/', {})
-check('/config 尾斜杠仍命中', slashRes.body?.ok === true, slashRes.body)
+  // --- /phase（原有断言保留） --------------------------------------------
+  const peakPhase = await callRoute(handler, '/phase', { date: '2026-11-03', time: '10:00' })
+  checkEqual('/phase 峰时 date/time', [peakPhase.body?.date, peakPhase.body?.time], ['2026-11-03', '10:00:00'])
+  checkEqual('/phase 峰时 at', peakPhase.body?.at, '2026-11-03T02:00:00.000Z')
+  checkEqual('/phase 峰时 phase/label', [peakPhase.body?.phase, peakPhase.body?.label], ['peak', '峰时'])
+  checkEqual('/phase 峰时 nextOffPeak.atMs', peakPhase.body?.nextOffPeak?.atMs, Date.parse('2026-11-03T04:00:00Z'))
+  check('/phase minutesUntil 是 number', typeof peakPhase.body?.minutesUntil === 'number')
 
-// --- /phase ---------------------------------------------------------------
-const peakPhase = await callRoute(handler, '/phase', { date: '2026-11-03', time: '10:00' })
-console.log('[smoke] /phase(2026-11-03 10:00) =', JSON.stringify(peakPhase.body))
-checkEqual('/phase 峰时 200/ok', [peakPhase.status, peakPhase.body?.ok], [200, true])
-checkEqual('/phase 峰时 date/time', [peakPhase.body?.date, peakPhase.body?.time], ['2026-11-03', '10:00:00'])
-checkEqual('/phase 峰时 at', peakPhase.body?.at, '2026-11-03T02:00:00.000Z')
-checkEqual('/phase 峰时 phase/label', [peakPhase.body?.phase, peakPhase.body?.label], ['peak', '峰时'])
-checkEqual('/phase 峰时 nextOffPeak.atMs', peakPhase.body?.nextOffPeak?.atMs, Date.parse('2026-11-03T04:00:00Z'))
-check('/phase minutesUntil 是 number', typeof peakPhase.body?.minutesUntil === 'number')
+  const holidayPhase = await callRoute(handler, '/phase', { date: '2026-10-02', time: '10:00' })
+  checkEqual(
+    '/phase 节假日全天谷',
+    [holidayPhase.body?.phase, holidayPhase.body?.holiday, holidayPhase.body?.label],
+    ['offpeak', true, '谷时'],
+  )
+  const sundayPhase = await callRoute(handler, '/phase', { date: '2026-10-04', time: '10:00' })
+  checkEqual('/phase 周末+节假日都标记', [sundayPhase.body?.weekend, sundayPhase.body?.holiday], [true, true])
+  const isoPhase = await callRoute(handler, '/phase', { at: '2026-11-03T02:00:00Z' })
+  checkEqual('/phase at RFC3339 与 date+time 等价', isoPhase.body?.phase, 'peak')
+  const nowPhase = await callRoute(handler, '/phase', {})
+  checkEqual('/phase 空请求 = 现在（谷时）', nowPhase.body?.phase, 'offpeak')
+  const badDatePhase = await callRoute(handler, '/phase', { date: '2026-02-30', time: '10:00' })
+  checkEqual(
+    '/phase 非法日期 -> invalid_time',
+    [badDatePhase.body?.ok, badDatePhase.body?.code, badDatePhase.body?.message],
+    [false, 'invalid_time', '请输入有效的日期和时间'],
+  )
+  checkEqual('/phase 非法时间 -> invalid_time', (await callRoute(handler, '/phase', { date: '2026-11-03', time: '25:00' })).body?.code, 'invalid_time')
+  checkEqual('/phase 非法 at -> invalid_time', (await callRoute(handler, '/phase', { at: 'not-a-date' })).body?.code, 'invalid_time')
+  checkEqual('/phase 缺日期 -> invalid_time', (await callRoute(handler, '/phase', { time: '10:00' })).body?.code, 'invalid_time')
 
-const holidayPhase = await callRoute(handler, '/phase', { date: '2026-10-02', time: '10:00' })
-console.log('[smoke] /phase(2026-10-02 10:00 国庆) =', JSON.stringify(holidayPhase.body))
-checkEqual(
-  '/phase 节假日全天谷',
-  [holidayPhase.body?.phase, holidayPhase.body?.holiday, holidayPhase.body?.label],
-  ['offpeak', true, '谷时'],
-)
-checkEqual(
-  '/phase 节假日下 nextOffPeak = 目标+60s',
-  holidayPhase.body?.nextOffPeak?.atMs,
-  Date.parse('2026-10-02T02:01:00Z'),
-)
+  // --- /status 空 ---------------------------------------------------------
+  const emptyStatus = await callRoute(handler, '/status', { sessionId: 'sess-a' })
+  checkEqual('/status 空会话', [emptyStatus.body?.ok, emptyStatus.body?.task, emptyStatus.body?.last], [true, null, null])
+  check('/status 空会话带 phaseNow/nextOffPeak', Boolean(emptyStatus.body?.phaseNow) && Boolean(emptyStatus.body?.nextOffPeak))
+  checkEqual('/status 缺 sessionId -> invalid_session', (await callRoute(handler, '/status', {})).body?.code, 'invalid_session')
 
-const sundayPhase = await callRoute(handler, '/phase', { date: '2026-10-04', time: '10:00' })
-checkEqual('/phase 周末+节假日都标记', [sundayPhase.body?.weekend, sundayPhase.body?.holiday], [true, true])
+  // =========================================================================
+  // create -> 计时器 -> sessionController.prompt 投递
+  // =========================================================================
+  const createA = await callRoute(handler, '/create', {
+    sessionId: 'sess-a',
+    prompt: '晚上跑单元测试\n第二行',
+    when: 'now',
+  })
+  console.log('[smoke] /create 返回 =', JSON.stringify(createA.body))
+  check('/create 返回 200 且 ok:true', createA.status === 200 && createA.body?.ok === true, createA.body)
+  const taskA = createA.body?.task
+  checkEqual('/create task 形状', taskA, {
+    id: 'ps-uuid-1',
+    sessionId: 'sess-a',
+    prompt: '晚上跑单元测试\n第二行',
+    title: '晚上跑单元测试',
+    fireAtMs: Date.parse('2026-11-04T12:01:00Z'),
+    fireAtLocal: { date: '2026-11-04', time: '20:01:00' },
+    phase: 'offpeak',
+    createdAtMs: Date.parse('2026-11-04T12:00:00Z'),
+    source: 'client',
+  })
+  const persistedA = readTasksFile(homeMain)
+  checkEqual('/create 落盘 version', persistedA.version, 1)
+  checkEqual('/create 落盘 task.id', persistedA.tasks['sess-a']?.id, 'ps-uuid-1')
+  checkEqual('/create 落盘 prompt 是原文（不拼接前缀）', persistedA.tasks['sess-a']?.prompt, '晚上跑单元测试\n第二行')
+  checkEqual('/create 之后有 1 个计时器', pendingTimers().length, 1)
+  checkEqual('/create 计时器到期时刻 = fireAtMs', pendingTimers()[0]?.dueAt, Date.parse('2026-11-04T12:01:00Z'))
 
-const isoPhase = await callRoute(handler, '/phase', { at: '2026-11-03T02:00:00Z' })
-checkEqual('/phase at RFC3339 与 date+time 等价', isoPhase.body?.phase, 'peak')
-checkEqual('/phase at 回显', isoPhase.body?.at, '2026-11-03T02:00:00.000Z')
+  const statusA = await callRoute(handler, '/status', { sessionId: 'sess-a' })
+  checkEqual('/status 有 task', statusA.body?.task?.id, 'ps-uuid-1')
+  checkEqual('/status last 仍为 null', statusA.body?.last, null)
+  check('/status 带 phaseNow/nextOffPeak', Boolean(statusA.body?.phaseNow) && Boolean(statusA.body?.nextOffPeak))
 
-const nowPhase = await callRoute(handler, '/phase', {})
-check(
-  '/phase 空请求 = 现在',
-  ['peak', 'offpeak', 'base'].includes(nowPhase.body?.phase) &&
-    nowPhase.body?.label === PHASE_LABEL[nowPhase.body?.phase],
-  nowPhase.body,
-)
+  // --- 单条限制：已有 task 再 create（非 replace） ------------------------
+  const duplicateCreate = await callRoute(handler, '/create', {
+    sessionId: 'sess-a',
+    prompt: '第二条',
+    when: 'now',
+  })
+  console.log('[smoke] /create 重复返回 =', JSON.stringify(duplicateCreate.body))
+  checkEqual(
+    '/create 已有 task -> already_scheduled',
+    [duplicateCreate.body?.ok, duplicateCreate.body?.code, duplicateCreate.body?.message],
+    [false, 'already_scheduled', '本会话已有一条定时消息，先取消或替换它。'],
+  )
+  checkEqual('/create 拒绝时计时器未变', pendingTimers().length, 1)
+  checkEqual('/create 拒绝时 task 未变', (await callRoute(handler, '/status', { sessionId: 'sess-a' })).body?.task?.id, 'ps-uuid-1')
 
-const badDatePhase = await callRoute(handler, '/phase', { date: '2026-02-30', time: '10:00' })
-checkEqual(
-  '/phase 非法日期 -> invalid_time',
-  [badDatePhase.body?.ok, badDatePhase.body?.code, badDatePhase.body?.message],
-  [false, 'invalid_time', '请输入有效的日期和时间'],
-)
-const badTimePhase = await callRoute(handler, '/phase', { date: '2026-11-03', time: '25:00' })
-checkEqual('/phase 非法时间 -> invalid_time', badTimePhase.body?.code, 'invalid_time')
-const badAtPhase = await callRoute(handler, '/phase', { at: 'not-a-date' })
-checkEqual('/phase 非法 at -> invalid_time', badAtPhase.body?.code, 'invalid_time')
-const missingDatePhase = await callRoute(handler, '/phase', { time: '10:00' })
-checkEqual('/phase 缺日期 -> invalid_time', missingDatePhase.body?.code, 'invalid_time')
+  // --- 到点：prompt 只调一次、参数正确、无 framing ------------------------
+  await advanceBy(60_000)
+  checkEqual('到点后 sessionController.prompt 只被调用 1 次', controller.calls.length, 1)
+  const delivered = controller.calls[0]
+  console.log('[smoke] sessionController.prompt 参数 =', JSON.stringify(delivered))
+  checkEqual('prompt 调用 sessionId', delivered?.sessionId, 'sess-a')
+  checkEqual('prompt 调用 mode', delivered?.mode, 'queue')
+  checkEqual(
+    'prompt 调用 content（promptPrefix + 原文，无 framing）',
+    delivered?.content,
+    [{ type: 'text', text: '【定时】\n晚上跑单元测试\n第二行' }],
+  )
+  check('/prompt 调用 requestId 形如 ps-…', /^ps-/.test(String(delivered?.requestId)), delivered?.requestId)
+  // 决定性回归：prompt 必须收到第二个参数 signal（dsh 内部会 signal.throwIfAborted()）
+  const deliveredSignal = controller.signals[0]
+  console.log('[smoke] prompt signal =', deliveredSignal ? JSON.stringify({ aborted: deliveredSignal.aborted, hasThrowIfAborted: typeof deliveredSignal.throwIfAborted }) : 'undefined')
+  check('prompt 调用传了第二个参数 signal（非 undefined）', deliveredSignal !== undefined && deliveredSignal !== null)
+  check(
+    'signal 是 AbortSignal 形状（throwIfAborted / addEventListener / aborted）',
+    typeof deliveredSignal?.throwIfAborted === 'function' &&
+      typeof deliveredSignal?.addEventListener === 'function' &&
+      typeof deliveredSignal?.aborted === 'boolean',
+    deliveredSignal ? { aborted: deliveredSignal.aborted } : 'undefined',
+  )
+  checkEqual('成功投递时 signal 未被 abort', deliveredSignal?.aborted, false)
+  const statusAfterSend = await callRoute(handler, '/status', { sessionId: 'sess-a' })
+  checkEqual('/status 投递后 task 清空', statusAfterSend.body?.task, null)
+  console.log('[smoke] /status last =', JSON.stringify(statusAfterSend.body?.last))
+  checkEqual('/status last.kind = sent', [statusAfterSend.body?.last?.ok, statusAfterSend.body?.last?.kind], [true, 'sent'])
+  checkEqual('投递后没有残留计时器', pendingTimers().length, 0)
+  const persistedAfterSend = readTasksFile(homeMain)
+  checkEqual('投递后落盘 task 已删除', persistedAfterSend.tasks['sess-a'], undefined)
+  checkEqual('投递后落盘 last.kind', persistedAfterSend.last['sess-a']?.kind, 'sent')
 
-// --- /create（主路径 date + time） ----------------------------------------
-const createRes = await callRoute(handler, '/create', {
-  sessionId: 'sess-a',
-  prompt: '晚上跑单元测试\n第二行',
-  date: '2026-12-31',
-  time: '00:30',
-})
-console.log('[smoke] /create 返回 =', JSON.stringify(createRes.body))
-check('/create 返回 200 且 ok:true', createRes.status === 200 && createRes.body?.ok === true, createRes.body)
-checkEqual('/create record.kind', createRes.body?.record?.kind, 'at')
-checkEqual('/create 标题取 prompt 首行', createRes.body?.record?.title, '晚上跑单元测试')
-checkEqual(
-  '/create prompt 叠加 promptPrefix',
-  createRes.body?.record?.prompt,
-  '【谷时任务】\n晚上跑单元测试\n第二行',
-)
-check('/create record.id 非空', typeof createRes.body?.record?.id === 'string' && createRes.body.record.id.length > 0)
-checkEqual('/create 目标相位（谷时）', createRes.body?.record?.phase, 'offpeak')
-const createCall = schedule.calls.create.at(-1)
-checkEqual('/create 传给 schedule 的 sessionId', createCall.sessionId, 'sess-a')
-checkEqual('/create time 归一化为 HH:MM:SS', createCall.request.at, {
-  date: '2026-12-31',
-  time: '00:30:00',
-  time_zone: 'Asia/Shanghai',
-})
-
-// --- 单条限制：同一会话已有 active -> already_scheduled（不建任何东西） ---
-const createCallsBeforeDuplicate = schedule.calls.create.length
-const duplicateCreate = await callRoute(handler, '/create', {
-  sessionId: 'sess-a',
-  prompt: '第二条任务',
-  date: '2026-12-31',
-  time: '05:00',
-})
-console.log('[smoke] /create 重复创建返回 =', JSON.stringify(duplicateCreate.body))
-checkEqual(
-  '/create 已有 active -> already_scheduled',
-  [duplicateCreate.body?.ok, duplicateCreate.body?.code, duplicateCreate.body?.message],
-  [false, 'already_scheduled', '本会话已有一条定时消息，先取消或替换它。'],
-)
-checkEqual('/create 已有 active 时不建任务', activeFor(schedule, 'sess-a').length, 1)
-checkEqual(
-  '/create 已有 active 时 schedule.create 未被调用',
-  schedule.calls.create.length,
-  createCallsBeforeDuplicate,
-)
-
-// --- replace:true：先删旧的再建新的 ---
-const replaceFirst = await callRoute(handler, '/create', {
-  sessionId: 'sess-replace',
-  prompt: '旧任务',
-  date: '2026-12-31',
-  time: '01:00',
-})
-check('/replace 首条创建 ok:true', replaceFirst.body?.ok === true, replaceFirst.body)
-const replacedOldId = replaceFirst.body?.record?.id
-const replaceSecond = await callRoute(handler, '/create', {
-  sessionId: 'sess-replace',
-  prompt: '新任务',
-  replace: true,
-  date: '2026-12-31',
-  time: '02:00',
-})
-console.log('[smoke] /create replace:true 返回 =', JSON.stringify(replaceSecond.body))
-check('/create replace:true ok:true', replaceSecond.body?.ok === true, replaceSecond.body)
-checkEqual('/create replace:true 新任务内容', replaceSecond.body?.record?.prompt, '【谷时任务】\n新任务')
-checkEqual('/create replace:true 该会话只剩 1 条', activeFor(schedule, 'sess-replace').length, 1)
-check(
-  '/create replace:true 旧 id 已被删',
-  !schedule.records.some((record) => record.id === replacedOldId),
-  replacedOldId,
-)
-check(
-  '/create replace:true 新 id 在 catalog',
-  schedule.records.some((record) => record.id === replaceSecond.body?.record?.id),
-)
-
-// --- replace:true 能清掉历史遗留的 2 条 active ---
-const legacyA = schedule.seed('sess-legacy', { title: '历史 A', prompt: '历史 A' })
-const legacyB = schedule.seed('sess-legacy', { title: '历史 B', prompt: '历史 B' })
-checkEqual('seed 后 sess-legacy 有 2 条 active', activeFor(schedule, 'sess-legacy').length, 2)
-const legacyReplace = await callRoute(handler, '/create', {
-  sessionId: 'sess-legacy',
-  prompt: '替换后的新任务',
-  replace: true,
-  date: '2026-12-31',
-  time: '03:00',
-})
-check('/create replace:true 清多条历史任务 ok:true', legacyReplace.body?.ok === true, legacyReplace.body)
-checkEqual('sess-legacy 只剩 1 条', activeFor(schedule, 'sess-legacy').length, 1)
-check(
-  '历史遗留的两条 id 都不在 catalog',
-  !schedule.records.some((record) => record.id === legacyA.id || record.id === legacyB.id),
-  [legacyA.id, legacyB.id],
-)
-
-// --- replace:true 删除失败：继续尝试其余、不 create、报首个失败 ---
-const brokenKeep = schedule.seed('sess-broken', { title: '删不掉', prompt: 'A' })
-const brokenOther = schedule.seed('sess-broken', { title: '能删掉', prompt: 'B' })
-schedule.failDeleteIds.add(brokenKeep.id)
-const createCallsBeforeBroken = schedule.calls.create.length
-const brokenReplace = await callRoute(handler, '/create', {
-  sessionId: 'sess-broken',
-  prompt: '新任务',
-  replace: true,
-  date: '2026-12-31',
-  time: '04:00',
-})
-console.log('[smoke] /create replace 删除失败返回 =', JSON.stringify(brokenReplace.body))
-checkEqual(
-  '/create replace 删除失败 -> replace_failed',
-  [brokenReplace.body?.ok, brokenReplace.body?.code],
-  [false, 'replace_failed'],
-)
-check(
-  '/replace 删除失败 message 带首个失败原因',
-  String(brokenReplace.body?.message).includes('模拟删除失败'),
-  brokenReplace.body?.message,
-)
-check(
-  '/replace 删除失败时仍尝试删除其余 active',
-  schedule.calls.delete.some((call) => call.id === brokenOther.id),
-  schedule.calls.delete,
-)
-checkEqual(
-  '/replace 删除失败时不会 create',
-  schedule.calls.create.length,
-  createCallsBeforeBroken,
-)
-checkEqual('sess-broken 只剩删不掉的那条', activeFor(schedule, 'sess-broken').length, 1)
-schedule.failDeleteIds.delete(brokenKeep.id)
-
-// --- 空会话普通 create 正常 ---
-const emptySessionCreate = await callRoute(handler, '/create', {
-  sessionId: 'sess-empty',
-  prompt: '空会话任务',
-  date: '2026-12-31',
-  time: '06:00',
-})
-check('/create 空会话正常 ok:true', emptySessionCreate.body?.ok === true, emptySessionCreate.body)
-
-// --- 只有 inactive 记录时不算「已有定时消息」，正常创建 ---
-schedule.seed('sess-inactive', { title: '已投递', prompt: '已投递', status: 'inactive' })
-const inactiveCreate = await callRoute(handler, '/create', {
-  sessionId: 'sess-inactive',
-  prompt: '投递后的新任务',
-  date: '2026-12-31',
-  time: '07:00',
-})
-check('/create 只有 inactive 记录时正常 ok:true', inactiveCreate.body?.ok === true, inactiveCreate.body)
-checkEqual(
-  'inactive 记录保持原样（未被删/未阻塞）',
-  schedule.records.filter((record) => record.sessionId === 'sess-inactive' && record.status === 'inactive').length,
-  1,
-)
-
-// 目标落在峰时窗口 -> record.phase = 'peak'
-const peakCreate = await callRoute(handler, '/create', {
-  sessionId: 'sess-peak',
-  prompt: '峰时任务',
-  date: '2026-12-31',
-  time: '10:00',
-})
-checkEqual('/create 峰时目标 record.phase', peakCreate.body?.record?.phase, 'peak')
-
-// 标题兜底：显式 title 会被 trim + 截断到 120 字符
-const longTitleRes = await callRoute(handler, '/create', {
-  sessionId: 'sess-title',
-  prompt: '带超长标题的任务',
-  title: `  ${'x'.repeat(200)}  `,
-  date: '2026-12-31',
-  time: '01:00',
-})
-checkEqual('/create 标题截断到 120 字符', longTitleRes.body?.record?.title?.length, 120)
-
-// 标题兜底：缺省时跳过 prompt 前导空行，取首个非空行
-const derivedTitleRes = await callRoute(handler, '/create', {
-  sessionId: 'sess-derived',
-  prompt: '\n  \n第一行有效\n第二行',
-  date: '2026-12-31',
-  time: '02:00',
-})
-checkEqual('/create 标题取首个非空行', derivedTitleRes.body?.record?.title, '第一行有效')
-
-// --- /create when:'offpeak' / 'now' ---------------------------------------
-const whenOffPeak = await callRoute(handler, '/create', {
-  sessionId: 'sess-when',
-  prompt: '自动选谷时',
-  when: 'offpeak',
-  date: '2026-02-30', // when 存在时应被忽略
-  time: '99:99',
-})
-console.log('[smoke] /create when=offpeak 返回 =', JSON.stringify(whenOffPeak.body))
-check('/create when=offpeak ok:true', whenOffPeak.body?.ok === true, whenOffPeak.body)
-checkEqual('/create when=offpeak record.phase', whenOffPeak.body?.record?.phase, 'offpeak')
-const whenCall = schedule.calls.create.at(-1)
-checkEqual('/create when=offpeak 用展示时区', whenCall.request.at?.time_zone, 'Asia/Shanghai')
-check('/create when=offpeak 日期格式', isDate(whenCall.request.at?.date), whenCall.request.at)
-check('/create when=offpeak 时间格式', isTime(whenCall.request.at?.time), whenCall.request.at)
-
-const whenNow = await callRoute(handler, '/create', { sessionId: 'sess-when-now', prompt: '尽快跑', when: 'now' })
-check('/create when=now ok:true', whenNow.body?.ok === true, whenNow.body)
-check(
-  '/create when=now 目标相位合法',
-  ['peak', 'offpeak', 'base'].includes(whenNow.body?.record?.phase),
-  whenNow.body?.record?.phase,
-)
-
-// --- /create（容错路径：RFC3339 字符串 at） --------------------------------
-const isoRes = await callRoute(handler, '/create', {
-  sessionId: 'sess-iso',
-  prompt: 'ISO 直传测试',
-  at: '2026-12-31T01:00:00+08:00',
-})
-check('/create ISO at 返回 ok:true', isoRes.body?.ok === true, isoRes.body)
-checkEqual('ISO at 原样直传 schedule', schedule.calls.create.at(-1).request.at, '2026-12-31T01:00:00+08:00')
-checkEqual('/create ISO at 目标相位', isoRes.body?.record?.phase, 'offpeak')
-
-// --- /create 校验失败 ------------------------------------------------------
-const badPrompt = await callRoute(handler, '/create', {
-  sessionId: 'sess-a',
-  prompt: '   ',
-  date: '2026-12-31',
-  time: '00:30',
-})
-checkEqual('/create 空 prompt -> invalid_prompt', badPrompt.body?.code, 'invalid_prompt')
-
-const badSession = await callRoute(handler, '/create', {
-  prompt: 'x',
-  date: '2026-12-31',
-  time: '00:30',
-})
-checkEqual('/create 缺 sessionId -> invalid_session', badSession.body?.code, 'invalid_session')
-
-const badDate = await callRoute(handler, '/create', {
-  sessionId: 'sess-a',
-  prompt: 'x',
-  date: '2026-02-30',
-  time: '00:30',
-})
-checkEqual('/create 假日期 2026-02-30 -> invalid_time', badDate.body?.code, 'invalid_time')
-
-const badTime = await callRoute(handler, '/create', {
-  sessionId: 'sess-a',
-  prompt: 'x',
-  date: '2026-12-31',
-  time: '25:00',
-})
-checkEqual('/create 非法 time -> invalid_time', badTime.body?.code, 'invalid_time')
-
-// --- /list ----------------------------------------------------------------
-const expectedSessA = schedule.records.filter((record) => record.sessionId === 'sess-a').length
-const listRes = await callRoute(handler, '/list', { sessionId: 'sess-a' })
-check('/list 返回 200 且 ok:true', listRes.status === 200 && listRes.body?.ok === true, listRes.body)
-checkEqual('/list 只返回该会话的记录', listRes.body?.items?.length, expectedSessA)
-checkEqual(
-  '/list 字段顺序稳定',
-  Object.keys(listRes.body.items[0]),
-  ['id', 'kind', 'title', 'prompt', 'scheduledAt', 'sessionId', 'status'],
-)
-check('/list 附带 phaseNow', typeof listRes.body?.phaseNow?.phase === 'string', listRes.body?.phaseNow)
-checkEqual('/list phaseNow.label', listRes.body?.phaseNow?.label, PHASE_LABEL[listRes.body?.phaseNow?.phase])
-check('/list 附带 nextOffPeak', isTargetAt(listRes.body?.nextOffPeak), listRes.body?.nextOffPeak)
-
-const listAll = await callRoute(handler, '/list', {})
-checkEqual('/list 不带 sessionId 返回全部', listAll.body?.items?.length, schedule.records.length)
-check(
-  '/list 全部里包含其它会话',
-  listAll.body.items.some((item) => item.sessionId === 'sess-iso'),
-  listAll.body.items.map((item) => item.sessionId),
-)
-
-const listEmpty = await callRoute(handler, '/list', { sessionId: 'sess-nobody' })
-checkEqual('/list 无记录会话返回空数组', listEmpty.body?.items, [])
-
-// --- /delete --------------------------------------------------------------
-const targetId = listRes.body.items[0].id
-const deleteRes = await callRoute(handler, '/delete', { sessionId: 'sess-a', id: targetId })
-console.log('[smoke] /delete 返回 =', JSON.stringify(deleteRes.body))
-check('/delete 返回 ok:true / deleted:true', deleteRes.body?.ok === true && deleteRes.body?.deleted === true, deleteRes.body)
-
-const deleteAgain = await callRoute(handler, '/delete', { sessionId: 'sess-a', id: targetId })
-checkEqual('/delete 重复删除 -> schedule_not_found', deleteAgain.body?.code, 'schedule_not_found')
-
-const deleteWrongSession = await callRoute(handler, '/delete', { sessionId: 'sess-iso', id: targetId })
-checkEqual('/delete 会话不匹配 -> schedule_not_found', deleteWrongSession.body?.code, 'schedule_not_found')
-
-// --- 协议层错误 ------------------------------------------------------------
-const noCsrf = await callRoute(handler, '/config', {}, { headers: {} })
-console.log('[smoke] 缺 CSRF 状态码 =', noCsrf.status, 'body =', JSON.stringify(noCsrf.body))
-checkEqual('缺 CSRF 请求头 -> 403', [noCsrf.status, noCsrf.body?.ok, noCsrf.body?.code], [403, false, 'forbidden'])
-checkEqual('403 响应仍是 JSON', noCsrf.headers?.['Content-Type'], 'application/json; charset=utf-8')
-
-const getRes = await callRoute(handler, '/config', undefined, { method: 'GET' })
-checkEqual('非 POST -> 405', [getRes.status, getRes.body?.code], [405, 'method_not_allowed'])
-
-const badJson = await callRoute(handler, '/create', undefined, { rawBody: '{oops' })
-checkEqual('非法 JSON -> 400', [badJson.status, badJson.body?.code], [400, 'invalid_json'])
-
-const hugeBody = await callRoute(handler, '/create', {
-  sessionId: 'sess-a',
-  prompt: 'y'.repeat(300 * 1024),
-})
-checkEqual('超过 256 KiB -> 413', [hugeBody.status, hugeBody.body?.code], [413, 'payload_too_large'])
-
-const unknown = await callRoute(handler, '/nope', {})
-checkEqual('未知子路径 -> 404', [unknown.status, unknown.body?.code], [404, 'unknown_subpath'])
-
-// --- 工具 prompt_schedule --------------------------------------------------
-const tool = state.tool
-checkEqual('工具 when 参数枚举', tool.parameters?.properties?.when?.enum, ['offpeak', 'now'])
-checkEqual('工具 replace 参数是 boolean', tool.parameters?.properties?.replace?.type, 'boolean')
-checkEqual('工具 parameters.required', tool.parameters?.required, ['action'])
-checkEqual('工具 parameters 顶层 type', tool.parameters?.type, 'object')
-
-const toolExec = { agent: { session: { id: 'sess-tool' } }, signal: undefined }
-const toolCreate = await tool.execute(
-  { action: 'create', prompt: '工具创建的任务', when: 'offpeak' },
-  toolExec,
-)
-console.log('[smoke] tool create 返回 =', JSON.stringify(toolCreate))
-check('tool create ok:true', toolCreate?.ok === true, toolCreate)
-checkEqual('tool create 用 exec.agent.session.id', schedule.calls.create.at(-1).sessionId, 'sess-tool')
-checkEqual('tool create when=offpeak 的相位', toolCreate?.record?.phase, 'offpeak')
-
-// 工具：已有 active -> already_scheduled，不建任务
-const toolDuplicate = await tool.execute(
-  { action: 'create', prompt: '第二条工具任务', when: 'offpeak' },
-  toolExec,
-)
-console.log('[smoke] tool create 重复返回 =', JSON.stringify(toolDuplicate))
-checkEqual(
-  'tool create 已有 active -> already_scheduled',
-  [toolDuplicate?.ok, toolDuplicate?.code, toolDuplicate?.message],
-  [false, 'already_scheduled', '本会话已有一条定时消息，先取消或替换它。'],
-)
-checkEqual('tool create 拒绝时不建任务', activeFor(schedule, 'sess-tool').length, 1)
-
-// 工具 replace:true：先删旧的再建
-const toolReplace = await tool.execute(
-  { action: 'create', prompt: '工具替换任务', when: 'offpeak', replace: true },
-  toolExec,
-)
-console.log('[smoke] tool create replace 返回 =', JSON.stringify(toolReplace))
-check('tool create replace:true ok:true', toolReplace?.ok === true, toolReplace)
-checkEqual('tool replace 后该会话只剩 1 条', activeFor(schedule, 'sess-tool').length, 1)
-check(
-  'tool replace 旧 id 已被删',
-  !schedule.records.some((record) => record.id === toolCreate?.record?.id),
-  toolCreate?.record?.id,
-)
-
-// 工具 replace 清历史遗留 2 条 active
-const toolLegacyA = schedule.seed('sess-tool-legacy', { title: '工具历史 A' })
-const toolLegacyB = schedule.seed('sess-tool-legacy', { title: '工具历史 B' })
-const toolLegacyReplace = await tool.execute(
-  {
-    action: 'create',
-    prompt: '工具清历史',
-    when: 'offpeak',
+  // =========================================================================
+  // replace：旧计时器清除，只投递新内容
+  // =========================================================================
+  const replaceOld = await callRoute(handler, '/create', {
+    sessionId: 'sess-b',
+    prompt: '旧任务内容',
+    when: 'now',
+  })
+  check('/create replace 前的任务建立', replaceOld.body?.ok === true, replaceOld.body)
+  const replaceNew = await callRoute(handler, '/create', {
+    sessionId: 'sess-b',
+    prompt: '新任务内容',
+    when: 'now',
     replace: true,
-    sessionId: 'sess-tool-legacy',
-  },
-  toolExec,
-)
-check('tool create replace:true 清多条历史 ok:true', toolLegacyReplace?.ok === true, toolLegacyReplace)
-checkEqual('sess-tool-legacy 只剩 1 条', activeFor(schedule, 'sess-tool-legacy').length, 1)
-check(
-  '工具历史遗留 id 都不在 catalog',
-  !schedule.records.some((record) => record.id === toolLegacyA.id || record.id === toolLegacyB.id),
-)
+  })
+  console.log('[smoke] /create replace 返回 =', JSON.stringify(replaceNew.body))
+  check('/create replace:true ok:true', replaceNew.body?.ok === true, replaceNew.body)
+  check('replace 后 id 变了', replaceNew.body?.task?.id !== replaceOld.body?.task?.id)
+  checkEqual('replace 后只剩 1 个计时器', pendingTimers().length, 1)
+  checkEqual('replace 后落盘只有新任务', readTasksFile(homeMain).tasks['sess-b']?.prompt, '新任务内容')
+  const callsBeforeReplaceFire = controller.calls.length
+  await advanceBy(60_000)
+  checkEqual('replace 后只投递了新内容', controller.calls.length - callsBeforeReplaceFire, 1)
+  checkEqual('replace 投递的文本', controller.calls.at(-1)?.content?.[0]?.text, '【定时】\n新任务内容')
 
-const toolList = await tool.execute({ action: 'list' }, toolExec)
-check(
-  'tool list 默认只列当前会话',
-  toolList?.ok === true && toolList.items.length > 0 && toolList.items.every((item) => item.sessionId === 'sess-tool'),
-  toolList,
-)
-check(
-  'tool list 附带 phaseNow/nextOffPeak',
-  typeof toolList?.phaseNow?.phase === 'string' && isTargetAt(toolList?.nextOffPeak),
-  toolList?.phaseNow,
-)
-
-const toolCancel = await tool.execute(
-  { action: 'cancel', id: toolReplace?.record?.id ?? toolCreate?.record?.id },
-  toolExec,
-)
-check('tool cancel ok:true / deleted:true', toolCancel?.ok === true && toolCancel?.deleted === true, toolCancel)
-
-checkEqual('tool 未知 action -> invalid_action', (await tool.execute({ action: 'wat' }, toolExec))?.code, 'invalid_action')
-checkEqual(
-  'tool create 缺 prompt -> invalid_prompt',
-  (await tool.execute({ action: 'create', when: 'offpeak' }, toolExec))?.code,
-  'invalid_prompt',
-)
-
-let toolThrew = false
-try {
-  await tool.execute(null, null)
-} catch {
-  toolThrew = true
-}
-check('tool execute 不抛错（空入参）', toolThrew === false)
-
-const rendered = tool.output.render({}, { ok: true, items: [] })
-check(
-  'output.render 返回 text 内容块',
-  Array.isArray(rendered) && rendered[0]?.type === 'text' && JSON.parse(rendered[0].text).ok === true,
-  rendered,
-)
-
-// --- 时间边界（冻结 Date.now）：距进峰 30 秒时 when:'offpeak' 必须排到真正的谷时 ---
-// 北京 2026-11-04 13:59:30 = 05:59:30Z，30 秒后（14:00）进入峰时。
-const realDateNow = Date.now
-try {
-  Date.now = () => Date.parse('2026-11-04T05:59:30Z')
-
-  const boundaryPresets = await callRoute(handler, '/presets', {})
-  console.log('[smoke] 冻结 13:59:30 的 phaseNow =', JSON.stringify(boundaryPresets.body?.phaseNow))
-  console.log('[smoke] 冻结 13:59:30 的 nextOffPeak =', JSON.stringify(boundaryPresets.body?.nextOffPeak))
-  checkEqual('冻结 13:59:30 -> phaseNow 是谷时', boundaryPresets.body?.phaseNow?.phase, 'offpeak')
+  // =========================================================================
+  // cancel：清计时器、不投递、last.kind='cancelled'
+  // =========================================================================
+  fakeNowMs = Date.parse('2026-11-04T12:02:00Z')
+  const cancelCreate = await callRoute(handler, '/create', {
+    sessionId: 'sess-c',
+    prompt: '会被取消',
+    when: 'now',
+  })
+  check('/create 待取消任务 ok:true', cancelCreate.body?.ok === true, cancelCreate.body)
+  const cancelled = await callRoute(handler, '/cancel', { sessionId: 'sess-c' })
+  console.log('[smoke] /cancel 返回 =', JSON.stringify(cancelled.body))
+  checkEqual('/cancel 返回 cancelled:true', [cancelled.body?.ok, cancelled.body?.cancelled], [true, true])
+  checkEqual('cancel 后计时器清空', pendingTimers().length, 0)
+  const callsBeforeCancelAdvance = controller.calls.length
+  await advanceBy(120_000)
+  checkEqual('cancel 后不投递', controller.calls.length, callsBeforeCancelAdvance)
+  const cancelledStatus = await callRoute(handler, '/status', { sessionId: 'sess-c' })
+  checkEqual('/status cancel 后 task 清空', cancelledStatus.body?.task, null)
   checkEqual(
-    '冻结 13:59:30 -> phaseNow.endsAtMs = 14:00（进峰）',
-    boundaryPresets.body?.phaseNow?.endsAtMs,
-    Date.parse('2026-11-04T06:00:00Z'),
+    '/status cancel 后 last = cancelled',
+    [cancelledStatus.body?.last?.ok, cancelledStatus.body?.last?.kind],
+    [true, 'cancelled'],
+  )
+  const cancelAgain = await callRoute(handler, '/cancel', { sessionId: 'sess-c' })
+  checkEqual('/cancel 再次取消 -> cancelled:false，不报错', [cancelAgain.body?.ok, cancelAgain.body?.cancelled], [true, false])
+  checkEqual('/cancel 缺 sessionId -> invalid_session', (await callRoute(handler, '/cancel', {})).body?.code, 'invalid_session')
+
+  // =========================================================================
+  // 显式 date+time / not_future / 校验错误
+  // =========================================================================
+  fakeNowMs = Date.parse('2026-11-04T12:03:00Z')
+  const explicitCreate = await callRoute(handler, '/create', {
+    sessionId: 'sess-d',
+    prompt: '显式日期时间',
+    date: '2026-12-31',
+    time: '10:00',
+  })
+  check('/create 显式 date+time ok:true', explicitCreate.body?.ok === true, explicitCreate.body)
+  checkEqual('/create 显式目标时刻', explicitCreate.body?.task?.fireAtMs, Date.parse('2026-12-31T02:00:00Z'))
+  checkEqual('/create 显式目标本地时间', explicitCreate.body?.task?.fireAtLocal, { date: '2026-12-31', time: '10:00:00' })
+  checkEqual('/create 显式目标相位', explicitCreate.body?.task?.phase, 'peak')
+  await callRoute(handler, '/cancel', { sessionId: 'sess-d' })
+
+  const pastCreate = await callRoute(handler, '/create', {
+    sessionId: 'sess-past',
+    prompt: '过去的时间',
+    date: '2026-01-01',
+    time: '00:00',
+  })
+  checkEqual('/create 过去时间 -> not_future', [pastCreate.body?.ok, pastCreate.body?.code], [false, 'not_future'])
+  const pastAt = await callRoute(handler, '/create', {
+    sessionId: 'sess-past',
+    prompt: '过去的 at',
+    at: '2020-01-01T00:00:00Z',
+  })
+  checkEqual('/create 过去 at -> not_future', pastAt.body?.code, 'not_future')
+
+  const atCreate = await callRoute(handler, '/create', {
+    sessionId: 'sess-at',
+    prompt: 'at 容错路径',
+    at: '2026-12-31T01:00:00+08:00',
+  })
+  check('/create at 容错路径 ok:true', atCreate.body?.ok === true, atCreate.body)
+  checkEqual('/create at 目标时刻', atCreate.body?.task?.fireAtMs, Date.parse('2026-12-30T17:00:00Z'))
+  await callRoute(handler, '/cancel', { sessionId: 'sess-at' })
+
+  checkEqual(
+    '/create 空 prompt -> invalid_prompt',
+    (await callRoute(handler, '/create', { sessionId: 'sess-x', prompt: '   ', when: 'now' })).body?.code,
+    'invalid_prompt',
   )
   checkEqual(
-    '冻结 13:59:30 -> nextOffPeak 是真正的下一个谷时（北京 18:00）',
-    boundaryPresets.body?.nextOffPeak?.atMs,
-    Date.parse('2026-11-04T10:00:00Z'),
-  )
-  check(
-    '冻结 13:59:30 -> nextOffPeak 不是 14:00:30',
-    boundaryPresets.body?.nextOffPeak?.atMs !== Date.parse('2026-11-04T06:00:30Z'),
-    boundaryPresets.body?.nextOffPeak?.atMs,
+    '/create 缺 sessionId -> invalid_session',
+    (await callRoute(handler, '/create', { prompt: 'x', when: 'now' })).body?.code,
+    'invalid_session',
   )
   checkEqual(
-    '冻结 13:59:30 -> nextPeak 是 14:00 峰时起点',
-    boundaryPresets.body?.nextPeak?.atMs,
-    Date.parse('2026-11-04T06:00:00Z'),
+    '/create 假日期 -> invalid_time',
+    (await callRoute(handler, '/create', { sessionId: 'sess-x', prompt: 'x', date: '2026-02-30', time: '00:30' })).body?.code,
+    'invalid_time',
+  )
+  checkEqual(
+    '/create 非法时间 -> invalid_time',
+    (await callRoute(handler, '/create', { sessionId: 'sess-x', prompt: 'x', date: '2026-12-31', time: '25:00' })).body?.code,
+    'invalid_time',
   )
 
-  const boundaryCreate = await callRoute(handler, '/create', {
+  // =========================================================================
+  // when:'offpeak' 边界（13:59:30 距进峰 30 秒）
+  // =========================================================================
+  fakeNowMs = Date.parse('2026-11-04T05:59:30Z')
+  const boundaryOffPeak = await callRoute(handler, '/create', {
     sessionId: 'sess-boundary',
     prompt: '距进峰 30 秒',
     when: 'offpeak',
   })
-  console.log('[smoke] 冻结 13:59:30 when=offpeak =', JSON.stringify(boundaryCreate.body?.record))
-  checkEqual('距进峰 30 秒 when:offpeak -> 目标相位 offpeak', boundaryCreate.body?.record?.phase, 'offpeak')
-  const boundaryAt = schedule.calls.create.at(-1).request.at
-  checkEqual('距进峰 30 秒 when:offpeak -> 排到北京 18:00', [boundaryAt?.date, boundaryAt?.time], ['2026-11-04', '18:00:00'])
+  console.log('[smoke] 冻结 13:59:30 when=offpeak =', JSON.stringify(boundaryOffPeak.body?.task))
+  checkEqual(
+    '距进峰 30 秒 when:offpeak -> 排到北京 18:00',
+    [boundaryOffPeak.body?.task?.fireAtLocal?.date, boundaryOffPeak.body?.task?.fireAtLocal?.time],
+    ['2026-11-04', '18:00:00'],
+  )
+  checkEqual('距进峰 30 秒 when:offpeak -> 目标相位 offpeak', boundaryOffPeak.body?.task?.phase, 'offpeak')
+  await callRoute(handler, '/cancel', { sessionId: 'sess-boundary' })
 
-  // when:'now' 语义不变：就是 now+60s，允许落进峰时（独立会话，避开单条限制）
   const boundaryNow = await callRoute(handler, '/create', {
     sessionId: 'sess-boundary-now',
     prompt: '现在发',
     when: 'now',
   })
-  checkEqual('when:now 仍保持 now+60s（允许落进峰时）', boundaryNow.body?.record?.phase, 'peak')
-  checkEqual('when:now 目标是北京 14:00:30', schedule.calls.create.at(-1).request.at?.time, '14:00:30')
-
-  // /phase：13:59:30 的 nextOffPeak 也必须是 18:00，不是 14:00:30
-  const boundaryPhase = await callRoute(handler, '/phase', { date: '2026-11-04', time: '13:59:30' })
   checkEqual(
-    '/phase 13:59:30 -> nextOffPeak = 北京 18:00',
-    boundaryPhase.body?.nextOffPeak?.atMs,
-    Date.parse('2026-11-04T10:00:00Z'),
+    'when:now 仍保持 now+60s（允许落进峰时）',
+    [boundaryNow.body?.task?.fireAtLocal?.time, boundaryNow.body?.task?.phase],
+    ['14:00:30', 'peak'],
   )
-  // 边界点本身（14:00:00 整）算峰时
-  const exactPeak = await callRoute(handler, '/phase', { date: '2026-11-04', time: '14:00:00' })
-  checkEqual('边界点 14:00:00 整算峰时', [exactPeak.body?.phase, exactPeak.body?.label], ['peak', '峰时'])
+  await callRoute(handler, '/cancel', { sessionId: 'sess-boundary-now' })
+  checkEqual('边界场景后计时器清空', pendingTimers().length, 0)
+  fakeNowMs = Date.parse('2026-11-04T12:03:00Z')
 
-  // 距进峰 90 秒（13:58:30）：now+60s 仍是谷时 -> 返回 soon（13:59:30）
-  Date.now = () => Date.parse('2026-11-04T05:58:30Z')
-  const safePresets = await callRoute(handler, '/presets', {})
+  // =========================================================================
+  // 工具 prompt_schedule（status/list/create/cancel 共用同一函数）
+  // =========================================================================
+  const tool = state.tool
+  checkEqual('工具 action 枚举', tool.parameters?.properties?.action?.enum, ['status', 'list', 'create', 'cancel'])
+  checkEqual('工具 replace 参数是 boolean', tool.parameters?.properties?.replace?.type, 'boolean')
+  checkEqual('工具 parameters.required', tool.parameters?.required, ['action'])
+
+  const toolExec = { agent: { session: { id: 'sess-tool' } }, signal: undefined }
+  const toolEmptyStatus = await tool.execute({ action: 'status' }, toolExec)
+  checkEqual('tool status 空会话', [toolEmptyStatus?.ok, toolEmptyStatus?.task, toolEmptyStatus?.last], [true, null, null])
+  check('/tool status 带 phaseNow/nextOffPeak', Boolean(toolEmptyStatus?.phaseNow) && Boolean(toolEmptyStatus?.nextOffPeak))
+
+  const toolCreate = await tool.execute({ action: 'create', prompt: '工具创建的任务', when: 'now' }, toolExec)
+  console.log('[smoke] tool create 返回 =', JSON.stringify(toolCreate))
+  check('tool create ok:true', toolCreate?.ok === true, toolCreate)
+  checkEqual('tool create source=agent', toolCreate?.task?.source, 'agent')
+  checkEqual('tool create 用 exec.agent.session.id', toolCreate?.task?.sessionId, 'sess-tool')
+  checkEqual('tool create 计时器 1 个', pendingTimers().length, 1)
+
+  const toolDuplicate = await tool.execute({ action: 'create', prompt: '第二条', when: 'now' }, toolExec)
+  checkEqual('tool create 已有 task -> already_scheduled', [toolDuplicate?.ok, toolDuplicate?.code], [false, 'already_scheduled'])
+
+  const toolReplace = await tool.execute(
+    { action: 'create', prompt: '工具替换任务', when: 'now', replace: true },
+    toolExec,
+  )
+  check('tool create replace:true ok:true', toolReplace?.ok === true, toolReplace)
+  check('tool replace 后 id 变了', toolReplace?.task?.id !== toolCreate?.task?.id)
+  const toolStatus = await tool.execute({ action: 'list' }, toolExec)
+  checkEqual('tool list 是 status 别名', toolStatus?.task?.prompt, '工具替换任务')
+
+  const toolCancel = await tool.execute({ action: 'cancel' }, toolExec)
+  checkEqual('tool cancel 返回 cancelled:true', [toolCancel?.ok, toolCancel?.cancelled], [true, true])
+  checkEqual('tool cancel 后计时器清空', pendingTimers().length, 0)
+  const toolAfterCancel = await tool.execute({ action: 'status' }, toolExec)
+  checkEqual('tool status after cancel task=null / last=cancelled', [
+    toolAfterCancel?.task,
+    toolAfterCancel?.last?.kind,
+  ], [null, 'cancelled'])
+
+  checkEqual('tool 未知 action -> invalid_action', (await tool.execute({ action: 'wat' }, toolExec))?.code, 'invalid_action')
+  let toolThrew = false
+  try {
+    await tool.execute(null, null)
+  } catch {
+    toolThrew = true
+  }
+  check('tool execute 不抛错（空入参）', toolThrew === false)
+  const rendered = tool.output.render({}, { ok: true, task: null })
+  check(
+    'output.render 返回 text 内容块',
+    Array.isArray(rendered) && rendered[0]?.type === 'text' && JSON.parse(rendered[0].text).ok === true,
+  )
+
+  // --- 变更事件 -----------------------------------------------------------
+  check(
+    '状态变化会 emit prompt-scheduler/changed',
+    state.events.some((event) => event.name === 'prompt-scheduler/changed' && event.payload?.kind === 'sent') &&
+      state.events.some((event) => event.payload?.kind === 'cancelled'),
+  )
+
+  // =========================================================================
+  // 落盘 / 重载：卸载旧实例 -> 新实例读回任务并继续计时
+  // =========================================================================
+  fakeNowMs = Date.parse('2026-11-04T12:05:00Z')
+  const reloadCreate = await callRoute(handler, '/create', {
+    sessionId: 'sess-reload',
+    prompt: '重载后投递',
+    when: 'now',
+  })
+  check('/create 重载场景任务建立', reloadCreate.body?.ok === true, reloadCreate.body)
+  checkEqual('重载前有 1 个计时器', pendingTimers().length, 1)
+  mainInstance.disposeAll()
+  checkEqual('卸载后计时器清空', pendingTimers().length, 0)
+
+  const controllerB = createFakeSessionController()
+  const instanceB = applyInstance({ home: homeMain, sessionController: controllerB })
+  checkEqual('新实例读回落盘任务', instanceB.state.route?.handler ? (await callRoute(instanceB.state.route.handler, '/status', { sessionId: 'sess-reload' })).body?.task?.prompt : null, '重载后投递')
+  checkEqual('新实例按盘上 fireAtMs 装计时器', pendingTimers().length, 1)
+  await advanceBy(60_000)
+  checkEqual('新实例到点投递 1 次', controllerB.calls.length, 1)
+  checkEqual('新实例投递文本', controllerB.calls[0]?.content?.[0]?.text, '【定时】\n重载后投递')
+  const statusReload = await callRoute(instanceB.state.route.handler, '/status', { sessionId: 'sess-reload' })
+  checkEqual('新实例投递后 last=sent', statusReload.body?.last?.kind, 'sent')
+  instanceB.disposeAll()
+
+  // =========================================================================
+  // 损坏的 tasks.json：空状态 + warn，不崩
+  // =========================================================================
+  const homeCorrupt = makeHome('corrupt')
+  fs.mkdirSync(path.dirname(tasksFileFor(homeCorrupt)), { recursive: true })
+  fs.writeFileSync(tasksFileFor(homeCorrupt), '{broken json', 'utf8')
+  const corruptController = createFakeSessionController()
+  const corruptInstance = applyInstance({ home: homeCorrupt, sessionController: corruptController })
+  const corruptStatus = await callRoute(corruptInstance.state.route.handler, '/status', { sessionId: 'sess-x' })
+  checkEqual('损坏任务文件 -> 空状态继续', [corruptStatus.body?.ok, corruptStatus.body?.task, corruptStatus.body?.last], [true, null, null])
+  checkEqual('损坏任务文件不装计时器', pendingTimers().length, 0)
+  corruptInstance.disposeAll()
+
+  // =========================================================================
+  // 激活补发 / missed
+  // =========================================================================
+  fakeNowMs = Date.parse('2026-11-04T13:00:00Z')
+  const currentNow = fakeNowMs
+
+  // 1) 宽限内（1 小时前错过）-> 2 秒后补发
+  const homeCatchUp = makeHome('catch-up')
+  writeTasksFile(homeCatchUp, {
+    version: 1,
+    tasks: {
+      'sess-catchup': makeTaskRecord({
+        id: 'ps-seed-catchup',
+        sessionId: 'sess-catchup',
+        prompt: '错过的任务',
+        fireAtMs: currentNow - 3600000,
+        createdAtMs: currentNow - 7200000,
+      }),
+    },
+    last: {},
+  })
+  const catchUpController = createFakeSessionController()
+  const catchUpInstance = applyInstance({ home: homeCatchUp, sessionController: catchUpController })
+  checkEqual('宽限内错过任务 -> 2 秒后补发的计时器', pendingTimers(), [
+    { dueAt: currentNow + 2000, inMs: 2000 },
+  ])
+  await advanceBy(2000)
+  checkEqual('补发投递 1 次', catchUpController.calls.length, 1)
+  checkEqual('补发内容', catchUpController.calls[0]?.content?.[0]?.text, '【定时】\n错过的任务')
+  const catchUpStatus = await callRoute(catchUpInstance.state.route.handler, '/status', { sessionId: 'sess-catchup' })
+  checkEqual('补发后 task=null / last=sent', [catchUpStatus.body?.task, catchUpStatus.body?.last?.kind], [null, 'sent'])
+  catchUpInstance.disposeAll()
+
+  // 2) 超过宽限（25 小时前）-> missed，不投递
+  const homeMissed = makeHome('missed')
+  writeTasksFile(homeMissed, {
+    version: 1,
+    tasks: {
+      'sess-missed': makeTaskRecord({
+        id: 'ps-seed-missed',
+        sessionId: 'sess-missed',
+        prompt: '太久以前的任务',
+        fireAtMs: currentNow - 25 * 3600000,
+      }),
+    },
+    last: {},
+  })
+  const missedController = createFakeSessionController()
+  const missedInstance = applyInstance({ home: homeMissed, sessionController: missedController })
+  checkEqual('超过宽限 -> 不装计时器', pendingTimers().length, 0)
+  const missedStatus = await callRoute(missedInstance.state.route.handler, '/status', { sessionId: 'sess-missed' })
   checkEqual(
-    '冻结 13:58:30 -> nextOffPeak = 13:59:30（now+60s 仍谷时）',
-    safePresets.body?.nextOffPeak?.atMs,
-    Date.parse('2026-11-04T05:59:30Z'),
+    '超过宽限 -> task 删除 / last=missed',
+    [missedStatus.body?.task, missedStatus.body?.last?.ok, missedStatus.body?.last?.kind],
+    [null, false, 'missed'],
   )
+  checkEqual('超过宽限 -> 没有投递', missedController.calls.length, 0)
+  missedInstance.disposeAll()
 
-  // 当前峰时（北京 14:30 = 06:30Z）：nextPeak 必须是 null，nextOffPeak 是 18:00
-  Date.now = () => Date.parse('2026-11-04T06:30:00Z')
-  const peakPresets = await callRoute(handler, '/presets', {})
-  checkEqual('冻结 14:30（峰时）-> phaseNow.phase', peakPresets.body?.phaseNow?.phase, 'peak')
-  checkEqual('冻结 14:30（峰时）-> phaseNow.endsAtMs = 18:00', peakPresets.body?.phaseNow?.endsAtMs, Date.parse('2026-11-04T10:00:00Z'))
-  checkEqual('冻结 14:30（峰时）-> nextPeak 为 null', peakPresets.body?.nextPeak, null)
-  checkEqual('冻结 14:30（峰时）-> nextOffPeak = 18:00', peakPresets.body?.nextOffPeak?.atMs, Date.parse('2026-11-04T10:00:00Z'))
-} finally {
-  Date.now = realDateNow
+  // 3) catchUpMissed:false -> 一律 missed
+  const homeNoCatchUp = makeHome('no-catchup')
+  writeTasksFile(homeNoCatchUp, {
+    version: 1,
+    tasks: {
+      'sess-nocatchup': makeTaskRecord({
+        id: 'ps-seed-nocatchup',
+        sessionId: 'sess-nocatchup',
+        prompt: '关闭补发',
+        fireAtMs: currentNow - 3600000,
+      }),
+    },
+    last: {},
+  })
+  const noCatchUpController = createFakeSessionController()
+  const noCatchUpInstance = applyInstance({
+    home: homeNoCatchUp,
+    sessionController: noCatchUpController,
+    config: { ...OVERRIDE_CONFIG, catchUpMissed: false },
+  })
+  checkEqual('catchUpMissed:false -> 不装计时器', pendingTimers().length, 0)
+  const noCatchUpStatus = await callRoute(noCatchUpInstance.state.route.handler, '/status', { sessionId: 'sess-nocatchup' })
+  checkEqual('catchUpMissed:false -> last=missed', noCatchUpStatus.body?.last?.kind, 'missed')
+  checkEqual('catchUpMissed:false -> 不投递', noCatchUpController.calls.length, 0)
+  noCatchUpInstance.disposeAll()
+
+  // =========================================================================
+  // 投递失败：总尝试 3 次（5s / 15s 间隔）后 failed
+  // =========================================================================
+  const homeFail = makeHome('delivery-fail')
+  const failController = createFakeSessionController()
+  failController.failNext(3)
+  const failInstance = applyInstance({ home: homeFail, sessionController: failController })
+  fakeNowMs = Date.parse('2026-11-04T12:05:00Z')
+  const failCreate = await callRoute(failInstance.state.route.handler, '/create', {
+    sessionId: 'sess-fail',
+    prompt: '会失败的任务',
+    when: 'now',
+  })
+  check('/create 失败场景任务建立', failCreate.body?.ok === true, failCreate.body)
+  await advanceBy(60_000) // 第 1 次尝试
+  checkEqual('投递失败第 1 次', failController.calls.length, 1)
+  checkEqual('第 1 次失败后 5s 重试', pendingTimers(), [{ dueAt: fakeNowMs + 5000, inMs: 5000 }])
+  await advanceBy(5000) // 第 2 次
+  checkEqual('投递失败第 2 次', failController.calls.length, 2)
+  checkEqual('第 2 次失败后 15s 重试', pendingTimers(), [{ dueAt: fakeNowMs + 15000, inMs: 15000 }])
+  await advanceBy(15000) // 第 3 次
+  checkEqual('总尝试 3 次', failController.calls.length, 3)
+  checkEqual('每次重试都新建独立 signal', new Set(failController.signals).size, 3)
+  checkEqual(
+    '重试期间 signal 都是有效 AbortSignal',
+    failController.signals.every(
+      (signal) => signal && typeof signal.throwIfAborted === 'function' && typeof signal.addEventListener === 'function',
+    ),
+    true,
+  )
+  checkEqual('最终失败后无计时器', pendingTimers().length, 0)
+  const failStatus = await callRoute(failInstance.state.route.handler, '/status', { sessionId: 'sess-fail' })
+  checkEqual(
+    '最终 failed 且带错误信息',
+    [failStatus.body?.task, failStatus.body?.last?.ok, failStatus.body?.last?.kind, String(failStatus.body?.last?.error).includes('模拟失败')],
+    [null, false, 'failed', true],
+  )
+  failInstance.disposeAll()
+
+  // sessionController 缺失 -> 同样按失败重试
+  const homeNoController = makeHome('no-controller')
+  const noControllerInstance = applyInstance({ home: homeNoController, sessionController: undefined })
+  fakeNowMs = Date.parse('2026-11-04T12:10:00Z')
+  const noControllerCreate = await callRoute(noControllerInstance.state.route.handler, '/create', {
+    sessionId: 'sess-nocontroller',
+    prompt: '没有 sessionController',
+    when: 'now',
+  })
+  check('/create 无 sessionController 仍可建任务', noControllerCreate.body?.ok === true, noControllerCreate.body)
+  await advanceBy(60_000 + 5000 + 15000)
+  const noControllerStatus = await callRoute(noControllerInstance.state.route.handler, '/status', { sessionId: 'sess-nocontroller' })
+  checkEqual(
+    'sessionController 缺失 -> failed（error 说明服务不可用）',
+    [noControllerStatus.body?.last?.kind, String(noControllerStatus.body?.last?.error).includes('sessionController')],
+    ['failed', true],
+  )
+  noControllerInstance.disposeAll()
+
+  // =========================================================================
+  // 卸载 / stop 时 abort 进行中的投递
+  // =========================================================================
+  const homeHang = makeHome('abort-inflight')
+  const hangController = createFakeSessionController({ hang: true })
+  const hangInstance = applyInstance({ home: homeHang, sessionController: hangController })
+  fakeNowMs = Date.parse('2026-11-04T14:00:00Z')
+  const hangCreate = await callRoute(hangInstance.state.route.handler, '/create', {
+    sessionId: 'sess-hang',
+    prompt: '会挂住的投递',
+    when: 'now',
+  })
+  check('/create 挂起场景任务建立', hangCreate.body?.ok === true, hangCreate.body)
+  await advanceBy(60_000) // 触发投递，prompt 挂住
+  checkEqual('挂起投递已调用 1 次', hangController.calls.length, 1)
+  checkEqual('挂起时 signal 尚未 abort', hangController.signals[0]?.aborted, false)
+  hangInstance.disposeAll() // stop() -> abort inflight
+  await flush()
+  checkEqual('卸载时 abort 进行中的投递', hangController.signals[0]?.aborted, true)
+
+  // =========================================================================
+  // 无覆盖配置：没有 cost-meter 账本时回退 builtin
+  // =========================================================================
+  const homePlain = makeHome('plain')
+  const plainInstance = applyInstance({
+    home: homePlain,
+    config: { timeZone: 'Asia/Shanghai' },
+    sessionController: createFakeSessionController(),
+  })
+  const plainPresets = await callRoute(plainInstance.state.route.handler, '/presets', {})
+  checkEqual('/presets(无覆盖，无账本) source = builtin', plainPresets.body?.source, 'builtin')
+  checkEqual('/presets(无覆盖) peakWindowsUtc = builtin', plainPresets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
+  plainInstance.disposeAll()
+
+  // =========================================================================
+  // 协议层错误
+  // =========================================================================
+  const noCsrf = await callRoute(handler, '/presets', {}, { headers: {} })
+  checkEqual('缺 CSRF 请求头 -> 403', [noCsrf.status, noCsrf.body?.ok, noCsrf.body?.code], [403, false, 'forbidden'])
+  checkEqual('403 响应仍是 JSON', noCsrf.headers?.['Content-Type'], 'application/json; charset=utf-8')
+  const getRes = await callRoute(handler, '/status', undefined, { method: 'GET' })
+  checkEqual('非 POST -> 405', [getRes.status, getRes.body?.code], [405, 'method_not_allowed'])
+  const badJson = await callRoute(handler, '/create', undefined, { rawBody: '{oops' })
+  checkEqual('非法 JSON -> 400', [badJson.status, badJson.body?.code], [400, 'invalid_json'])
+  const hugeBody = await callRoute(handler, '/create', {
+    sessionId: 'sess-x',
+    prompt: 'y'.repeat(300 * 1024),
+  })
+  checkEqual('超过 256 KiB -> 413', [hugeBody.status, hugeBody.body?.code], [413, 'payload_too_large'])
+  const unknown = await callRoute(handler, '/nope', {})
+  checkEqual('未知子路径 -> 404', [unknown.status, unknown.body?.code], [404, 'unknown_subpath'])
+  const removedList = await callRoute(handler, '/list', {})
+  checkEqual('/list 已删除 -> 404', [removedList.status, removedList.body?.code], [404, 'unknown_subpath'])
+  const removedDelete = await callRoute(handler, '/delete', {})
+  checkEqual('/delete 已删除 -> 404', [removedDelete.status, removedDelete.body?.code], [404, 'unknown_subpath'])
 }
 
-// --- 数据源：不覆盖时读 cost-meter 账本 / builtin --------------------------
-const plainCtx = createFakeCtx({ schedule: createFakeSchedule() })
-apply(plainCtx.ctx, {})
-const plainPresets = await callRoute(plainCtx.state.route.handler, '/presets', {})
-console.log('[smoke] /presets(无覆盖) source =', plainPresets.body?.source, 'windows =', JSON.stringify(plainPresets.body?.peakWindowsUtc))
-check(
-  '/presets(无覆盖) source 是 cost-meter 或 builtin',
-  ['cost-meter', 'builtin'].includes(plainPresets.body?.source),
-  plainPresets.body?.source,
-)
-check(
-  '/presets(无覆盖) peakWindowsUtc 是数字窗口',
-  Array.isArray(plainPresets.body?.peakWindowsUtc) &&
-    plainPresets.body.peakWindowsUtc.every(
-      (window) => Number.isFinite(window?.start) && Number.isFinite(window?.end),
-    ),
-  plainPresets.body?.peakWindowsUtc,
-)
-checkEqual(
-  '/presets(无覆盖) 本地窗口数量与 UTC 一致',
-  plainPresets.body?.peakWindowsLocal?.length,
-  plainPresets.body?.peakWindowsUtc?.length,
-)
-check(
-  '/presets(无覆盖) offPeakNote 说明峰时',
-  typeof plainPresets.body?.offPeakNote === 'string' && plainPresets.body.offPeakNote.includes('峰时'),
-  plainPresets.body?.offPeakNote,
-)
-
-// --- schedule 缺失时优雅降级 ----------------------------------------------
-const noSchedule = createFakeCtx({ schedule: undefined })
-apply(noSchedule.ctx, {})
-const unavailable = await callRoute(noSchedule.state.route.handler, '/list', {})
-checkEqual(
-  'schedule 服务缺失 -> schedule_unavailable',
-  [unavailable.status, unavailable.body?.ok, unavailable.body?.code],
-  [200, false, 'schedule_unavailable'],
-)
-
-// --- 卸载清理 --------------------------------------------------------------
-for (const dispose of disposers) dispose()
-check('插件卸载后路由已注销', state.route === null && state.routeDisposed === true)
-check('插件卸载后工具已注销', state.tool === null && state.toolDisposed === true)
+try {
+  await main()
+} finally {
+  // 清理：停掉可能还挂着的计时器 / 还原 runtime 与 DSH_HOME / 删除临时目录
+  try {
+    for (const handle of [...fakeTimers.keys()]) fakeTimers.delete(handle)
+    resetSchedulerRuntime()
+  } catch {
+    /* ignore */
+  }
+  if (ORIGINAL_DSH_HOME === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = ORIGINAL_DSH_HOME
+  fs.rmSync(TMP_ROOT, { recursive: true, force: true })
+}
 
 // ---------------------------------------------------------------------------
 // 汇总

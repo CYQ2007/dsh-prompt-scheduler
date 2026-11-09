@@ -55,6 +55,8 @@ const requiredFiles = [
   'icon.svg',
   'lib/peak.js',
   'lib/time.js',
+  'lib/scheduler.js',
+  'lib/tasks.js',
   'locale/zh.json',
   'locale/en.json',
   'README.md',

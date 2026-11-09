@@ -34,14 +34,5 @@ jobs:
       - name: Unit tests (time zone, peak rules, host smoke)
         run: npm test
 
-      - name: Host half must not own timers
-        shell: bash
-        run: |
-          if grep -nE 'setInterval|setTimeout' index.js lib/*.js; then
-            echo "::error::the host half must not own timers — delivery is dsh's reminder engine's job"
-            exit 1
-          fi
-          echo "no timers in the host half"
-
       - name: Package contents dry run
         run: npm run pack:dry

@@ -25,19 +25,23 @@
    ```
 
 5. 真实环境冒烟（必做，CI 覆盖不到）：
-   - 安装/重装本 bundle，刷新页面；
-   - 输入框写一句 → 点闹钟 → 选「谷时」→ 设定 → 确认草稿被清空、按钮出现小圆点；
-   - 再点一次 → 应看到「已有一条定时消息」→ 试「替换定时」与「取消定时」；
-   - 设一条 2 分钟后的定时，确认到点消息回到会话、记录变 `inactive`。
+   - 安装/重装本 bundle，刷新页面（`client.js` 改动需要刷新，Host 改动需要禁用再启用 bundle）；
+   - 输入框写一句 → 点发送按钮旁的小时钟 → 小窗口贴着按钮出现、**没有灰色蒙版**、焦点还在输入框；
+   - 选「谷时」→ 设定 → **输入框内容保留**、按钮出现小圆点；
+   - 再点一次 → 看到「已定时：…」→ 试「替换定时」与「取消定时」；
+   - **手动发送护栏**：设定后再按发送/回车 → 应弹确认；选「保留定时」不发，选「立即发送并取消定时」应立即发出且任务消失；
+   - 设一条 2 分钟后的定时 → 到点后消息应作为**普通用户消息**出现在对话里并开始一轮（**不应**有
+     `[SCHEDULE REMINDER]` 外壳，也不应出现在「自动化任务」页）；
+   - 重启 dsh → 若任务未到期，`/status` 仍能查到（可再点按钮确认）。
 
 ## 2. 提交与打标签
 
 ```powershell
 git add -A
-git commit -m "chore(release): v0.1.0"
-git tag -a v0.1.0 -m "v0.1.0"
+git commit -m "chore(release): v0.2.0"
+git tag -a v0.2.0 -m "v0.2.0"
 git push origin main
-git push origin v0.1.0
+git push origin v0.2.0
 ```
 
 标签必须是带说明的 annotated tag（`-a`）。推 `v*` 标签会触发 `.github/workflows/release.yml`：
@@ -45,9 +49,9 @@ git push origin v0.1.0
 
 ## 3. 检查 Release
 
-- 仓库 → Releases：`v0.1.0` 存在，说明文字正确，源码 zip/tar 可下载。
+- 仓库 → Releases：`v0.2.0` 存在，说明文字正确，源码 zip/tar 可下载。
 - 若 workflow 失败：修好问题后删除本地与远端标签，重打一次：
-  `git tag -d v0.1.0 && git push origin :refs/tags/v0.1.0`，再按上一步重来。
+  `git tag -d v0.2.0 && git push origin :refs/tags/v0.2.0`，再按上一步重来。
 
 ## 4. 发布到 npm（首次或后续）
 

@@ -3,42 +3,41 @@
 [![CI](https://github.com/CYQ2007/dsh-prompt-scheduler/actions/workflows/ci.yml/badge.svg)](https://github.com/CYQ2007/dsh-prompt-scheduler/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Write a prompt now, send it later — at DeepSeek's off-peak window or any time you choose — so the
-model call happens when the API is cheapest.
+Write the message in the normal dsh composer, click the small clock button next to **send**, pick a
+time — and dsh sends that message **exactly as if you had pressed send**, when it is cheapest.
 
 A plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh). The Chinese
 README is the primary one: [README.md](README.md).
 
 ## What it does
 
-- A clock button in the composer tool row opens a one-dialog scheduler.
-- **Draft-first**: the prompt is typed in the normal composer; the dialog only decides *when* to send.
-- **One scheduled message per session** — the next prompt depends on the previous reply, so the plugin
-  never queues several. While one is pending you can cancel it, replace it, or replace it with the
-  current composer draft.
-- **Off-peak mode** schedules the send at the next real off-peak instant; **custom mode** takes any
-  date and time and labels it peak / off-peak / flat.
-- Delivery is delegated to dsh's own reminder engine (`ctx.schedule`): no timer of its own, no
-  separate daemon, durable across restarts. When the time arrives the message is posted back into the
-  session (framed as `[SCHEDULE REMINDER]`) and the agent starts a turn.
+- **No new editor**: the prompt stays in the composer. The clock button only decides *when*.
+- **A small anchored card**, no dimmed backdrop, no focus steal; the composer draft is never cleared.
+- **Two timing modes**: *Off-peak* (the next instant that is genuinely off-peak under DeepSeek's
+  official rules) or *Custom* (any date/time, labelled peak / off-peak / flat).
+- **Normal delivery**: the Host half owns one timer and, when it fires, admits the text through the
+  ordinary prompt path (`sessionController.prompt`) — a plain user message and a normal turn, not the
+  reminder / automation-task engine.
+- **One scheduled message per session** — the next prompt depends on the previous reply, so nothing is
+  queued behind it. While one is pending you can inspect, replace, or cancel it.
+- **Guard against double sends**: if a message is already scheduled and you press send/Enter, a small
+  confirmation appears first.
+- **Agent tool** `prompt_schedule` (status / create / cancel).
+- **Standalone**: no dependency on other plugins; without `cost-meter` it uses the built-in DeepSeek
+  official rules.
 
 ## Peak / off-peak rules
 
-The plugin does not hardcode a "discount window". It reads the same configuration
-the `cost-meter` plugin uses (`$DSH_HOME/storages/cost-meter/ledger.json` →
-`peakWindows` in UTC hours, `peakHolidays`, `peakEffectiveAt`) and falls back to the built-in
-DeepSeek official rules when that file is missing:
-
-- peak = UTC `01:00–04:00` and `06:00–10:00` (Beijing `09:00–12:00`, `14:00–18:00`);
-- everything else, weekends and Chinese public holidays are off-peak (half price);
-- before `peakEffectiveAt` the price is flat.
-
-"Off-peak mode" therefore schedules the **next instant that is genuinely off-peak** — if the next
-minute would already be peak, it skips to the end of that peak window.
+- Peak = UTC `01:00–04:00` and `06:00–10:00` (Beijing `09:00–12:00`, `14:00–18:00`), excluding Beijing
+  weekends, Chinese public holidays, and before the effective timestamp.
+- Everything else is off-peak (half price); weekends and holidays are off-peak all day.
+- Off-peak mode guarantees the target is not peak: if "now + 60s" would cross into peak, it jumps to
+  the end of that peak window (13:59 → 18:00, not 14:00).
+- Source priority: plugin config > `cost-meter` ledger if present > built-in official constants.
 
 ## Install
 
-Requires dsh with the bundled `@deepseek-ai/dsh-schedule` service (it ships with dsh).
+Requires dsh with Node.js `>= 22.19`.
 
 ```text
 # from npm (once published)
@@ -49,36 +48,30 @@ dsh plugin --profile <profile> add dsh-prompt-scheduler
 dsh plugin --profile <profile> add <absolute path to this folder>
 ```
 
-Refresh the page (Ctrl+R) if the button does not appear; a restart is only needed after replacing the
-package itself.
+Refresh the page (Ctrl+R) if the button does not appear. Uninstalling: disable/remove the bundle in the
+plugin manager.
 
-## Requirements
+## Limitations
 
-- DeepSeek Harness `0.2.1-rc.5` (declared in `dsh.compatibility`), Node.js `>= 22.19`.
-- If `cost-meter` is installed, its peak configuration is followed live; otherwise the built-in
-  official rules apply.
+- dsh must be running at the scheduled time. A missed task is caught up on the next launch (within a
+  configurable grace, 24h by default) and may then be billed at peak price.
+- One-shot only; recurring rules are not implemented yet.
 
 ## Development
 
 ```powershell
-npm run check   # node --check on every shipped JS file
-npm test        # time-zone unit tests, peak-rule tests, host route/tool smoke (no network)
+npm run check
+npm run check:manifest
+npm test
 npm run pack:dry
 ```
 
-No dependencies are installed: the plugin is plain ES modules plus one browser bundle. CI runs the
-same commands on Windows and Linux (Node 22 and 24).
+Tests run without network and without a live dsh: the time-zone and peak-rule layers are pure
+functions, and the host smoke test drives the HTTP routes and the timer → prompt delivery path with a
+fake `sessionController` and a fake clock.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch / commit / PR flow and
 [docs/RELEASING.md](docs/RELEASING.md) for the release checklist.
-
-## Limitations
-
-- dsh must be running at the scheduled time; a missed one-shot reminder is delivered on the next
-  launch (and may then be charged at peak price).
-- One-shot reminders only — no recurring rules yet.
-- Off-peak mode guarantees the target is off-peak; `when: "now"` (agent tool) intentionally sends as
-  soon as possible even inside peak.
 
 ## License
 
