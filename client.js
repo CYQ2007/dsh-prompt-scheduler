@@ -66,6 +66,10 @@ window.__ModuleLoader__.load({
         invalidTime: '请输入有效的时间',
         missed: '已错过，定时已取消',
         skippedEmpty: '到点时输入框为空，已跳过',
+        commandTimer: '定时发送…',
+        commandTimerDesc: '到点替你按下发送',
+        commandTimerOff: '取消定时发送',
+        commandTimerOffDesc: '撤销当前的定时发送',
       },
       en: {
         button: 'Send later',
@@ -106,6 +110,10 @@ window.__ModuleLoader__.load({
         invalidTime: 'Enter a valid time',
         missed: 'Missed — timer cancelled',
         skippedEmpty: 'Composer was empty — skipped',
+        commandTimer: 'Schedule a send…',
+        commandTimerDesc: 'Press send for you at a set time',
+        commandTimerOff: 'Cancel scheduled send',
+        commandTimerOffDesc: 'Drop the armed timer',
       },
     }
 
@@ -469,6 +477,7 @@ window.__ModuleLoader__.load({
             draftEmpty: !String(store.state.draft || '').trim(),
             sendButton: !!labelledSendButton(),
             editor: !!composerEditor(),
+            commands: { registered: commands.registered.slice(), error: commands.error },
           }
         }
       } catch (e) { /* non-browser context */ }
@@ -794,6 +803,79 @@ window.__ModuleLoader__.load({
       return message
     }
 
+    // ---------------------------------------------------------------- composer command menu
+    /** Composer card rectangle, or a viewport-relative fallback when the card is absent. */
+    function composerAnchorRect() {
+      try {
+        var card = document.querySelector('[data-composer-card]')
+        var rect = card ? card.getBoundingClientRect() : null
+        if (rect && rect.width) return { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }
+      } catch (e) { /* no document in this context */ }
+      var width = (typeof window !== 'undefined' && window.innerWidth) || 1024
+      var height = (typeof window !== 'undefined' && window.innerHeight) || 768
+      return { left: width / 2, top: height - 140, bottom: height - 140, width: 0, height: 0 }
+    }
+
+    function sessionIdOf(session) {
+      var id = session && session.sessionId ? String(session.sessionId) : ''
+      return id || store.state.sessionId
+    }
+
+    function openFromCommand(session) {
+      patch({ open: true, sessionId: sessionIdOf(session), anchor: composerAnchorRect() })
+      syncTimer()
+    }
+
+    function clearFromCommand(session) {
+      var sessionId = sessionIdOf(session)
+      if (!sessionId) return
+      callHost('/timer/clear', { sessionId: sessionId }).then(function () {
+        if (store.state.sessionId === sessionId) patch({ timer: null, rev: store.state.rev + 1 })
+      }).catch(function () { /* host half may be reloading */ })
+    }
+
+    // One `commandUi` contribution shows up in both the `/` token menu and the
+    // `+` menu: the icon-only composer button alone is easy to miss.
+    var commands = { registered: [], error: '' }
+
+    function registerCommands(ctx) {
+      if (!ctx || typeof ctx.inject !== 'function') return
+      ctx.inject(['commandUi'], function (scope) {
+        var commandUi = scope.get ? scope.get('commandUi') : null
+        if (!commandUi || typeof commandUi.register !== 'function') return
+        scope.effect(function () {
+          var disposers = []
+          function add(contribution) {
+            try {
+              disposers.push(commandUi.register(contribution))
+              commands.registered.push(contribution.name)
+            } catch (e) {
+              // A name collision with a host command throws here; keep the rest.
+              commands.error = contribution.name + ': ' + (e && e.message ? e.message : String(e))
+              console.warn('[prompt-scheduler] command "' + contribution.name + '" not registered: ' + (e && e.message ? e.message : e))
+            }
+          }
+          add({
+            name: 'timer',
+            label: function () { return tr('commandTimer') },
+            description: function () { return tr('commandTimerDesc') },
+            available: function () { return true },
+            ui: { kind: 'action', run: function (session) { openFromCommand(session) } },
+          })
+          add({
+            name: 'timer-off',
+            label: function () { return tr('commandTimerOff') },
+            description: function () { return tr('commandTimerOffDesc') },
+            available: function () { return !!store.state.timer },
+            ui: { kind: 'action', run: function (session) { clearFromCommand(session) } },
+          })
+          return function () {
+            disposers.forEach(function (dispose) { try { if (typeof dispose === 'function') dispose() } catch (e) { /* already gone */ } })
+          }
+        }, 'prompt-scheduler: commands')
+      })
+    }
+
     // ---------------------------------------------------------------- apply
     function apply(ctx) {
       pluginCtx = ctx
@@ -827,6 +909,7 @@ window.__ModuleLoader__.load({
         }, OverlayHost)
       })
 
+      registerCommands(ctx)
       startEngine(ctx)
     }
 

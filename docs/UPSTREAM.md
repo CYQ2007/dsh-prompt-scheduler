@@ -14,8 +14,15 @@
 | Host 服务：`tools.register` | agent 工具 `send_timer` | 工具消失（不影响 UI） |
 | 主题变量 `--dsw-alias-*` / `--dsw-radius-*` / `--dsw-elevation-*` / `--dsw-specific-selector` | 全部样式 | 视觉退化（有字面量兜底，不会破版式） |
 | **composer DOM**：发送按钮的可访问名称（发送/send/submit/提交）、`[contenteditable="true"]` 编辑框 | 到点「按发送」 | 到点可能按不下发送（见下） |
+| 客户端服务 `ctx.commandUi`（`CommandUiContract.register`，0.2.2 起为业务包公开面） | `/timer`、`/timer-off` 命令（同时出现在 `/` 菜单与 `+` 菜单） | 命令消失，时钟按钮与卡片照常 |
 
-最后一条是唯一"非契约"的依赖：dsh 没有暴露"提交 composer"的 API，插件只能模拟用户操作。
+`ctx.commandUi` 的用法（源码 `packages/client/ui-commands/src/client/contract.ts`）：
+`commandUi.register({ name, label?, description?, icon?, available(session), ui })`，
+`ui` 只能是 `{kind:'action', run(session)}` 或 `{kind:'popup', options(), onSelect()}`；
+`session` 的最小投影是 `{ sessionId }`。**客户端命令与宿主命令同名会 fail loud**，
+所以插件注册时逐条 try/catch，冲突只跳过命令、不影响其它功能。
+
+最后一条"非契约"依赖：dsh 没有暴露"提交 composer"的 API，插件只能模拟用户操作。
 `client.js` 里的 `pressSend()` 已经做了两级兜底（先点按钮、再在编辑框发 Enter），仍然失败时定时保持
 已设定、5 秒后轮询重试，**不会产生副作用**。
 
@@ -24,6 +31,7 @@
 1. 用上游源码（你自己的 fork 也行）对比这几处：
    - `packages/client/ui-conversation`：composer 的槽位声明与 `conversation.input.right` 是否还在；
    - `packages/client/ui-slots`：`register` 的选项是否有变化（`id`/`order`/`label`/`inject`）；
+   - `packages/client/ui-commands`：`CommandUiContract` 的 `register` 签名与 `available`/`ui` 字段；
    - `packages/client/ui-theme`：主题变量（尤其 `--dsw-specific-selector`、`--dsw-elevation-prominent`）；
    - `packages/host/webserver`：`WebRoute` 的 `kind`/`path`/`handler` 是否仍是 node req/res。
 2. 本仓库跑：`npm run check && npm test`。
@@ -32,7 +40,7 @@
 
    ```js
    __psxPromptSchedulerDebug()
-   // { timer, sessionId, draftEmpty, sendButton, editor }
+   // { timer, sessionId, draftEmpty, sendButton, editor, commands }
    ```
 
    `sendButton` / `editor` 都为 false 时说明 dsh 的 composer DOM 变了，需要更新 `pressSend()` 的识别方式。
