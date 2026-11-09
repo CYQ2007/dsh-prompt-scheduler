@@ -127,6 +127,11 @@ npm run pack:dry
 
 CI 在 Windows 与 Linux、Node 22/24 上跑同一套命令，见 [.github/workflows/ci.yml](.github/workflows/ci.yml)。
 
+## 跟进 dsh 上游
+
+插件依赖的扩展点（槽位、主题变量、Host 路由契约、composer DOM）与升级核对步骤写在
+[docs/UPSTREAM.md](docs/UPSTREAM.md)；窄屏/移动端适配的约束也在那里。
+
 ## 路线图
 
 - `/` 指令或输入框左下角 `+` 菜单直接设定「定时按发送」（计划中）。

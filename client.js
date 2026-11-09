@@ -111,19 +111,19 @@ window.__ModuleLoader__.load({
 
     // ---------------------------------------------------------------- styles
     var STYLE = '' +
-      '.psx-btn{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:999px;background:var(--dsw-specific-selector,transparent);color:var(--dsw-alias-label-primary);cursor:pointer;position:relative;transition:background-color var(--ds-transition-duration,.2s) var(--ds-ease-in-out,ease)}' +
+      '.psx-btn{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:999px;background:var(--dsw-specific-selector,transparent);color:var(--dsw-alias-label-primary);cursor:pointer;position:relative;font-size:0;line-height:0;flex:none;transition:background-color var(--ds-transition-duration,.2s) var(--ds-ease-in-out,ease)}' +
       '.psx-btn:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-2))}' +
       '.psx-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:1px}' +
       '.psx-btn[data-open="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}' +
       '.psx-dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-base);pointer-events:none}' +
       '.psx-pop{position:fixed;z-index:1200;display:flex}' +
-      '.psx-card{box-sizing:border-box;width:320px;max-height:min(72vh,520px);overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
+      '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
       '.psx-head{display:flex;align-items:center;justify-content:space-between;gap:8px}' +
       '.psx-title{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary)}' +
       '.psx-iconbtn{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}' +
       '.psx-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}' +
       '.psx-muted{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
-      '.psx-armed{display:flex;align-items:center;gap:6px;font-size:13px;line-height:18px}' +
+      '.psx-armed{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px;line-height:18px}' +
       '.psx-armed>b{font-variant-numeric:tabular-nums;font-weight:600}' +
       '.psx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
       '.psx-seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}' +
@@ -136,8 +136,9 @@ window.__ModuleLoader__.load({
       '.psx-chip.ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent)}' +
       '.psx-chip.warn{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent)}' +
       '.psx-chip.flat{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 0 0 .5px var(--dsw-alias-border-l4)}' +
-      '.psx-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}' +
-      '.psx-foot-right{display:flex;align-items:center;gap:6px;margin-left:auto}' +
+      '.psx-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;min-width:0}' +
+      '.psx-foot-note{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
+      '.psx-foot-right{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto}' +
       '.psx-btn-primary{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 12px;border:0;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:12px;line-height:18px;font-weight:500;cursor:pointer}' +
       '.psx-btn-primary:disabled{opacity:.4;cursor:not-allowed}' +
       '.psx-btn-ghost{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}' +
@@ -751,7 +752,7 @@ window.__ModuleLoader__.load({
         error ? h('p', { className: 'psx-msg err', role: 'alert', style: { margin: 0 } }, error) : null,
         ok ? h('p', { className: 'psx-msg ok', role: 'status', style: { margin: 0 } }, ok) : null,
         h('div', { className: 'psx-foot' },
-          h('span', { className: 'psx-muted', title: ((cfg && cfg.offPeakNote) || t('ruleFallback')) + ' · ' + t('keepRunning') },
+          h('span', { className: 'psx-foot-note', title: ((cfg && cfg.offPeakNote) || t('ruleFallback')) + ' · ' + sourceText },
             t('keepRunning') + ' · ' + sourceText),
           h('div', { className: 'psx-foot-right' },
             armedLine ? h('button', { type: 'button', className: 'psx-btn-ghost psx-btn-danger', disabled: busy, onClick: cancelTimer }, t('cancelTimer')) : null,
@@ -789,11 +790,12 @@ window.__ModuleLoader__.load({
       }, 'prompt-scheduler: styles')
 
       slots.inject('conversation.input.right', function () {
+        // No `label`: the owner may project entry labels as text somewhere; this
+        // control is icon-only by design.
         return slots.register({
           name: 'conversation.input.right',
           id: 'prompt-scheduler-button',
           order: 90,
-          label: '定时发送',
         }, ComposerButton)
       })
       slots.inject('shell.overlay', function () {
@@ -801,7 +803,6 @@ window.__ModuleLoader__.load({
           name: 'shell.overlay',
           id: 'prompt-scheduler',
           order: 60,
-          label: '定时发送',
         }, OverlayHost)
       })
 
