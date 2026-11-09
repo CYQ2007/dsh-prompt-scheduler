@@ -6,6 +6,10 @@
 
 > English: [README.en.md](README.en.md)
 
+> **长期项目文档**：规划与里程碑 [docs/PLAN.md](docs/PLAN.md) · 决策记录 [docs/DECISIONS.md](docs/DECISIONS.md) ·
+> 当前进展与恢复指南 [docs/PROGRESS.md](docs/PROGRESS.md) · 架构 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+> 上游跟进 [docs/UPSTREAM.md](docs/UPSTREAM.md) · 发布 [docs/RELEASING.md](docs/RELEASING.md)
+
 **定时的对象是「按下发送」这个动作，不是一条消息。**
 
 在输入框写好内容，点发送按钮旁的小时钟，选个时间；到点插件会替你在输入框里按一次发送——发出去的是
