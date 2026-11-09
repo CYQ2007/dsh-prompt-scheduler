@@ -1,15 +1,16 @@
 // dsh-prompt-scheduler — browser half.
 //
-// Loaded by dsh-client-modules from /plugins/dsh-prompt-scheduler/client.js and
-// registered as a lazy factory whose id equals the package name.
+// What is scheduled here is the SEND ACTION, not a message: at the chosen time
+// this plugin presses send for you, so the message that leaves the composer is
+// whatever is in it at that moment. Nothing about the text is stored, and the
+// composer is never cleared or replaced by this plugin.
 //
 // Two seats:
 //   conversation.input.right  the small clock button beside the send action
 //   shell.overlay             the anchored popover (no mask, does not steal focus)
 //
-// The prompt itself always lives in the normal composer: this plugin only
-// decides WHEN the already-written message is submitted, and the Host half
-// delivers it through the ordinary prompt path — never the reminder engine.
+// The Host half only persists the deadline and computes peak/off-peak facts; the
+// press itself has to happen here, in the page that owns the composer.
 window.__ModuleLoader__.load({
   id: 'dsh-prompt-scheduler',
   factory(require) {
@@ -20,33 +21,31 @@ window.__ModuleLoader__.load({
     var HEADER = { 'x-dsh-prompt-scheduler': '1' }
     var POPOVER_WIDTH = 320
     var EDGE = 8
+    var POLL_MS = 5000
+    var RETRY_MS = 5000
+    var GRACE_MS = 5 * 60 * 1000
 
     // ---------------------------------------------------------------- dictionaries
     var DICT = {
       zh: {
         button: '定时发送',
-        buttonPending: '已定时发送（点击查看）',
-        title: '定时发送',
-        draftEmpty: '先在输入框写好内容，再到点自动发送。',
+        buttonArmed: '已定时自动发送（点击查看）',
+        title: '到点自动按发送',
+        hint: '到点会替你在输入框里按一次发送——发的是届时输入框里的内容。',
+        emptyHint: '输入框为空时不会发送，定时会自动取消。',
         modeOffpeak: '谷时',
         modeCustom: '自定义',
-        nowOffpeak: '现在是谷价，约 1 分钟后自动发送',
+        nowOffpeak: '现在是谷价，约 1 分钟后按发送',
         edgeOffpeak: '距峰时不足 1 分钟，下一次谷时：',
         nextOffpeak: '下一次谷时：',
         nowBase: '当前渠道按平价计费。',
-        pendingAt: '已定时：',
-        preview: '内容：',
-        replaceHint: '输入框内容与已定时的不一样，设定即替换。',
-        set: '设定定时',
-        replace: '替换定时',
+        armedAt: '将于 {time} 自动按发送',
+        set: '设定',
+        change: '改时间',
         cancelTimer: '取消定时',
         close: '关闭',
-        confirmTitle: '这条消息已定时发送',
-        confirmBody: '将在 {time} 自动发送。现在手动发送会立即发出并取消定时。',
-        sendNow: '立即发送并取消定时',
-        keepTimer: '保留定时',
-        created: '已设定，到点自动发送',
-        replaced: '已替换',
+        created: '已设定，到点自动按发送',
+        changed: '时间已更新',
         cancelled: '已取消定时',
         chipPeak: '峰价时段',
         chipOffpeak: '谷价时段',
@@ -59,43 +58,35 @@ window.__ModuleLoader__.load({
         ruleBuiltin: '峰谷规则：DeepSeek 官方',
         ruleConfig: '峰谷窗口按本插件配置',
         ruleFallback: '峰时：北京时间 09:00–12:00、14:00–18:00；其余时段、周末与节假日全天谷价。',
-        keepRunning: '需保持 DSH 运行',
+        keepRunning: '需保持 DSH 页面打开',
         loading: '读取中…',
         errPrefix: '失败：',
         notReady: '定时服务未就绪，重启 DSH 后重试。',
         invalidFuture: '请选择未来的时间',
         invalidTime: '请输入有效的时间',
-        deleteFailed: '取消失败：',
-        after: '后',
-        minute: '分钟',
-        hour: '小时',
-        day: '天',
+        missed: '已错过，定时已取消',
+        skippedEmpty: '到点时输入框为空，已跳过',
       },
       en: {
         button: 'Send later',
-        buttonPending: 'Scheduled send (open)',
-        title: 'Send later',
-        draftEmpty: 'Write the message in the composer first.',
+        buttonArmed: 'Timed send armed (open)',
+        title: 'Press send at a time',
+        hint: 'At that time this plugin presses send for you — whatever is in the composer then gets sent.',
+        emptyHint: 'An empty composer is skipped and the timer is cancelled.',
         modeOffpeak: 'Off-peak',
         modeCustom: 'Custom',
-        nowOffpeak: 'Off-peak now — sends in about a minute',
+        nowOffpeak: 'Off-peak now — presses send in about a minute',
         edgeOffpeak: 'Peak starts within a minute. Next off-peak:',
         nextOffpeak: 'Next off-peak:',
         nowBase: 'This channel bills a flat rate.',
-        pendingAt: 'Scheduled: ',
-        preview: 'Message: ',
-        replaceHint: 'The composer differs from the scheduled message — setting replaces it.',
-        set: 'Schedule',
-        replace: 'Replace schedule',
-        cancelTimer: 'Cancel schedule',
+        armedAt: 'Presses send at {time}',
+        set: 'Arm timer',
+        change: 'Change time',
+        cancelTimer: 'Cancel timer',
         close: 'Close',
-        confirmTitle: 'This message is scheduled',
-        confirmBody: 'It will be sent at {time}. Sending now sends it immediately and cancels the schedule.',
-        sendNow: 'Send now and cancel schedule',
-        keepTimer: 'Keep schedule',
-        created: 'Scheduled — sends automatically',
-        replaced: 'Replaced',
-        cancelled: 'Schedule cancelled',
+        created: 'Armed — will press send automatically',
+        changed: 'Time updated',
+        cancelled: 'Timer cancelled',
         chipPeak: 'Peak price',
         chipOffpeak: 'Off-peak price',
         chipFlat: 'Flat',
@@ -107,17 +98,14 @@ window.__ModuleLoader__.load({
         ruleBuiltin: 'Peak rules: DeepSeek official',
         ruleConfig: 'Peak windows from this plugin config',
         ruleFallback: 'Peak: 09:00–12:00 and 14:00–18:00 Beijing; everything else, weekends and holidays are off-peak.',
-        keepRunning: 'DSH must stay running',
+        keepRunning: 'The DSH page must stay open',
         loading: 'Loading…',
         errPrefix: 'Failed: ',
         notReady: 'Scheduler unavailable — restart DSH and retry.',
         invalidFuture: 'Pick a future time',
         invalidTime: 'Enter a valid time',
-        deleteFailed: 'Cancel failed: ',
-        after: '',
-        minute: ' min',
-        hour: 'h ',
-        day: 'd ',
+        missed: 'Missed — timer cancelled',
+        skippedEmpty: 'Composer was empty — skipped',
       },
     }
 
@@ -135,9 +123,8 @@ window.__ModuleLoader__.load({
       '.psx-iconbtn{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}' +
       '.psx-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}' +
       '.psx-muted{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
-      '.psx-dotline{display:flex;align-items:center;gap:6px;font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
-      '.psx-dotline>b{font-weight:500;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}' +
-      '.psx-preview{box-sizing:border-box;width:100%;max-height:54px;overflow:hidden;padding:6px 8px;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 0 0 .5px var(--dsw-alias-border-l4);font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}' +
+      '.psx-armed{display:flex;align-items:center;gap:6px;font-size:13px;line-height:18px}' +
+      '.psx-armed>b{font-variant-numeric:tabular-nums;font-weight:600}' +
       '.psx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
       '.psx-seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}' +
       '.psx-seg>button{height:24px;padding:0 12px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));font:inherit;font-size:12px;line-height:18px;font-weight:500;cursor:pointer}' +
@@ -159,8 +146,6 @@ window.__ModuleLoader__.load({
       '.psx-msg{font-size:12px;line-height:17px}' +
       '.psx-msg.err{color:var(--dsw-alias-state-error-primary)}' +
       '.psx-msg.ok{color:var(--dsw-alias-state-success-primary)}' +
-      '.psx-confirm-title{font-size:13px;font-weight:500}' +
-      '.psx-confirm-body{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
       '@media (prefers-reduced-motion: reduce){.psx-btn,.psx-iconbtn,.psx-btn-ghost,.psx-btn-primary{transition:none}}'
 
     // ---------------------------------------------------------------- plugin context
@@ -196,7 +181,6 @@ window.__ModuleLoader__.load({
 
     function useT() {
       var lang = useLang()
-      // Stable identity: a fresh translator every render would retrigger effects.
       return React.useCallback(function (key) {
         var d = DICT[lang] || DICT.zh
         return d[key] !== undefined ? d[key] : key
@@ -205,18 +189,8 @@ window.__ModuleLoader__.load({
 
     // ---------------------------------------------------------------- store
     var store = {
-      state: {
-        open: false,
-        sessionId: null,
-        draft: '',
-        anchor: null,
-        rev: 0,
-        confirm: null,
-        status: null,
-      },
+      state: { open: false, sessionId: null, draft: '', anchor: null, timer: null, rev: 0 },
       listeners: new Set(),
-      guard: { composerEl: null, submitBtn: null, bypass: false },
-      lastFocus: null,
     }
     function patch(next) {
       store.state = Object.assign({}, store.state, next)
@@ -231,7 +205,7 @@ window.__ModuleLoader__.load({
       }, [])
       return snap
     }
-    function closePopover() { patch({ open: false, confirm: null }) }
+    function closePopover() { patch({ open: false }) }
 
     // ---------------------------------------------------------------- host calls
     function callHost(path, body) {
@@ -247,8 +221,7 @@ window.__ModuleLoader__.load({
           var data = null
           try { data = text ? JSON.parse(text) : null } catch (e) { data = null }
           if (!res.ok) {
-            var reason = (data && (data.message || data.code)) || ('HTTP ' + res.status)
-            var err = new Error(reason)
+            var err = new Error((data && (data.message || data.code)) || ('HTTP ' + res.status))
             err.code = data && data.code ? data.code : 'http_' + res.status
             throw err
           }
@@ -283,14 +256,6 @@ window.__ModuleLoader__.load({
       return Math.floor(hours / 24) + d.day
     }
     function displayWhen(date, time) { return String(date || '') + ' ' + shortClock(time) }
-    function localWhen(ms) {
-      var date = new Date(ms)
-      if (isNaN(date.getTime())) return String(ms || '')
-      var today = new Date()
-      var sameDay = date.getFullYear() === today.getFullYear() && date.getMonth() === today.getMonth() && date.getDate() === today.getDate()
-      var clock = pad2(date.getHours()) + ':' + pad2(date.getMinutes())
-      return sameDay ? clock : (pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) + ' ' + clock)
-    }
     function clockOf(ms) {
       var date = new Date(ms)
       if (isNaN(date.getTime())) return ''
@@ -309,10 +274,6 @@ window.__ModuleLoader__.load({
     function phaseLabel(t, phase) {
       return phase === 'peak' ? t('chipPeak') : phase === 'offpeak' ? t('chipOffpeak') : t('chipFlat')
     }
-    function deriveTitle(text) {
-      var line = String(text || '').split(/\r?\n/)[0].replace(/^[#>*\-\s]+/, '').trim()
-      return line.length > 60 ? line.slice(0, 60) : line
-    }
 
     // ---------------------------------------------------------------- icons
     function ClockIcon(size) {
@@ -329,6 +290,175 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ---------------------------------------------------------------- pressing send
+    // The press has to hit the real composer action: click its send button, and
+    // fall back to a synthetic Enter on the editor when no labelled button exists.
+    function visible(element) {
+      if (!element || !element.getBoundingClientRect) return false
+      var rect = element.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0
+    }
+    function labelledSendButton() {
+      var nodes = document.querySelectorAll('button, [role="button"]')
+      var best = null
+      var bestScore = -1
+      for (var i = 0; i < nodes.length; i += 1) {
+        var node = nodes[i]
+        if (node.classList && (node.classList.contains('psx-btn') || node.classList.contains('psx-card'))) continue
+        if (node.disabled) continue
+        if (!visible(node)) continue
+        var name = String(node.getAttribute('aria-label') || node.getAttribute('title') || node.textContent || '')
+        if (!/发送|send|submit|提交/i.test(name)) continue
+        var rect = node.getBoundingClientRect()
+        // Prefer the candidate closest to the bottom-right corner of the frame.
+        var score = rect.bottom + rect.right / 10
+        if (score > bestScore) { bestScore = score; best = node }
+      }
+      return best
+    }
+    function composerEditor() {
+      var nodes = document.querySelectorAll('[contenteditable="true"]')
+      var best = null
+      var bestTop = -1
+      for (var i = 0; i < nodes.length; i += 1) {
+        var node = nodes[i]
+        if (!visible(node)) continue
+        var rect = node.getBoundingClientRect()
+        if (rect.top < (window.innerHeight || 768) * 0.3) continue
+        if (rect.top > bestTop) { bestTop = rect.top; best = node }
+      }
+      return best
+    }
+    function pressSend() {
+      var button = labelledSendButton()
+      if (button) {
+        try { button.click(); return true } catch (e) { /* fall through */ }
+      }
+      var editor = composerEditor()
+      if (editor) {
+        try {
+          editor.focus()
+          editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true }))
+          return true
+        } catch (e) { /* fall through */ }
+      }
+      return false
+    }
+
+    // ---------------------------------------------------------------- timer engine
+    var engine = { timeout: null, interval: null, firing: false, sessionId: null }
+
+    function clearEngineTimer() {
+      if (engine.timeout !== null) { clearTimeout(engine.timeout); engine.timeout = null }
+    }
+    function armEngine() {
+      clearEngineTimer()
+      var timer = store.state.timer
+      if (!timer || !store.state.sessionId) return
+      var delay = timer.fireAtMs - Date.now()
+      if (delay > 0) {
+        engine.timeout = setTimeout(function () { fireNow('timer') }, Math.min(delay, 0x7fffffff))
+      }
+      // Overdue timers are handled by the poll loop (grace + retries).
+    }
+    // One press per deadline across tabs: the first tab to reach the time claims
+    // a localStorage marker; the others see it and drop their timer instead of
+    // pressing send again.
+    function claimFire(sessionId, fireAtMs) {
+      try {
+        var prefix = 'psx:fire:' + sessionId + ':'
+        var key = prefix + fireAtMs
+        var storage = window.localStorage
+        if (storage.getItem(key)) return false
+        for (var i = storage.length - 1; i >= 0; i -= 1) {
+          var existing = storage.key(i)
+          if (existing && existing.indexOf(prefix) === 0) storage.removeItem(existing)
+        }
+        storage.setItem(key, String(Date.now()))
+        return true
+      } catch (e) {
+        return true
+      }
+    }
+
+    function finishClear() {
+      var sessionId = store.state.sessionId
+      callHost('/timer/clear', { sessionId: sessionId }).catch(function () {}).then(function () {
+        engine.firing = false
+        patch({ timer: null, rev: store.state.rev + 1 })
+      })
+    }
+    function fireNow(reason) {
+      if (engine.firing) return
+      var timer = store.state.timer
+      var sessionId = store.state.sessionId
+      if (!timer || !sessionId) return
+      var overdue = Date.now() - timer.fireAtMs
+      if (reason !== 'timer' && overdue <= -1000) return
+      if (overdue > GRACE_MS) {
+        // Too late to mean anything: drop the timer instead of sending stale input.
+        engine.firing = true
+        finishClear()
+        return
+      }
+      if (!String(store.state.draft || '').trim()) {
+        engine.firing = true
+        finishClear()
+        return
+      }
+      // Hold the lock across press → clear so a concurrent poll cannot press twice.
+      engine.firing = true
+      if (!claimFire(sessionId, timer.fireAtMs)) {
+        finishClear()
+        return
+      }
+      if (!pressSend()) {
+        engine.firing = false
+        return
+      }
+      finishClear()
+    }
+    function syncTimer() {
+      var sessionId = store.state.sessionId
+      if (!sessionId) return
+      engine.sessionId = sessionId
+      callHost('/timer', { sessionId: sessionId }).then(function (data) {
+        if (store.state.sessionId !== sessionId) return
+        var timer = data && data.timer ? data.timer : null
+        patch({ timer: timer })
+        armEngine()
+        if (timer && Date.now() >= timer.fireAtMs) fireNow('poll')
+      }).catch(function () { /* host half may be reloading */ })
+    }
+    function startEngine(ctx) {
+      ctx.effect(function () {
+        engine.interval = setInterval(function () {
+          if (document.hidden) return
+          syncTimer()
+        }, POLL_MS)
+        function onVisible() { if (!document.hidden) syncTimer() }
+        document.addEventListener('visibilitychange', onVisible)
+        window.addEventListener('focus', onVisible)
+        return function () {
+          clearEngineTimer()
+          if (engine.interval !== null) clearInterval(engine.interval)
+          document.removeEventListener('visibilitychange', onVisible)
+          window.removeEventListener('focus', onVisible)
+        }
+      }, 'prompt-scheduler: timer engine')
+      try {
+        window.__psxPromptSchedulerDebug = function () {
+          return {
+            timer: store.state.timer,
+            sessionId: store.state.sessionId,
+            draftEmpty: !String(store.state.draft || '').trim(),
+            sendButton: !!labelledSendButton(),
+            editor: !!composerEditor(),
+          }
+        }
+      } catch (e) { /* non-browser context */ }
+    }
+
     // ---------------------------------------------------------------- anchored position
     function PopoverPosition(props) {
       var [pos, setPos] = React.useState(null)
@@ -341,7 +471,7 @@ window.__ModuleLoader__.load({
           var width = Math.min(POPOVER_WIDTH, (window.innerWidth || 1024) - EDGE * 2)
           var left = anchor.left + anchor.width / 2 - width / 2
           left = Math.max(EDGE, Math.min(left, (window.innerWidth || 1024) - width - EDGE))
-          var height = cardRef.current.offsetHeight || 220
+          var height = cardRef.current.offsetHeight || 200
           var below = anchor.top - EDGE - height < EDGE
           var top = below ? anchor.bottom + EDGE : anchor.top - EDGE - height
           top = Math.max(EDGE, Math.min(top, (window.innerHeight || 768) - height - EDGE))
@@ -355,11 +485,7 @@ window.__ModuleLoader__.load({
 
       return h('div', {
         className: 'psx-pop',
-        style: {
-          left: pos ? pos.left : -9999,
-          top: pos ? pos.top : -9999,
-          width: pos ? pos.width : POPOVER_WIDTH,
-        },
+        style: { left: pos ? pos.left : -9999, top: pos ? pos.top : -9999, width: pos ? pos.width : POPOVER_WIDTH },
         ref: cardRef,
       }, props.children)
     }
@@ -377,52 +503,33 @@ window.__ModuleLoader__.load({
         }
       } catch (e) { draft = '' }
 
-      // Live draft mirror + composer DOM probe for the manual-send guard.
       React.useEffect(function () {
-        if (state.open) patch({ draft: draft })
+        if (sessionId && store.state.sessionId !== sessionId) {
+          patch({ sessionId: sessionId, timer: null })
+          syncTimer()
+        }
+      }, [sessionId])
+
+      React.useEffect(function () {
+        patch({ draft: draft })
+        // A draft that becomes non-empty can complete an overdue press.
+        if (store.state.timer && String(draft || '').trim()) fireNow('draft')
       }, [draft])
-
-      React.useEffect(function () {
-        var el = btnRef.current
-        var composer = null
-        for (var depth = 0; depth < 14 && el; depth += 1) {
-          if (el.querySelector && el.querySelector('[contenteditable="true"]')) { composer = el; break }
-          el = el.parentElement
-        }
-        store.guard.composerEl = composer
-        store.guard.submitBtn = composer ? findSubmitButton(composer, btnRef.current) : null
-        return function () { store.guard.composerEl = null; store.guard.submitBtn = null }
-      }, [])
-
-      React.useEffect(function () {
-        if (!sessionId) return function () {}
-        var alive = true
-        function refresh() {
-          callHost('/status', { sessionId: sessionId }).then(function (data) {
-            if (alive) patch({ status: data, sessionId: sessionId })
-          }).catch(function () { /* host half may be reloading */ })
-        }
-        refresh()
-        var onFocus = function () { refresh() }
-        window.addEventListener('focus', onFocus)
-        return function () { alive = false; window.removeEventListener('focus', onFocus) }
-      }, [sessionId, state.rev])
 
       var [rect, setRect] = React.useState(null)
       var openPopover = function (event) {
         var r = event.currentTarget.getBoundingClientRect()
-        store.lastFocus = document.activeElement
+        syncTimer()
         patch({
           open: !state.open,
           sessionId: sessionId,
           draft: draft,
-          confirm: null,
           anchor: { left: r.left, top: r.top, width: r.width, bottom: r.bottom, height: r.height },
         })
       }
 
-      var hasTask = !!(state.status && state.status.task)
-      var label = hasTask ? t('buttonPending') : t('button')
+      var armed = !!(state.timer && state.sessionId === sessionId)
+      var label = armed ? t('buttonArmed') : t('button')
       return h('button', {
         ref: btnRef,
         className: 'psx-btn',
@@ -433,201 +540,27 @@ window.__ModuleLoader__.load({
         'aria-expanded': state.open ? 'true' : 'false',
         'data-open': state.open ? 'true' : 'false',
         onClick: openPopover,
-      }, ClockIcon(16), hasTask ? h('span', { className: 'psx-dot', 'aria-hidden': 'true' }) : null)
+      }, ClockIcon(16), armed ? h('span', { className: 'psx-dot', 'aria-hidden': 'true' }) : null)
     }
 
-    function findSubmitButton(composer, ownButton) {
-      var buttons = composer.querySelectorAll('button')
-      var candidate = null
-      for (var i = 0; i < buttons.length; i += 1) {
-        var btn = buttons[i]
-        if (btn === ownButton) continue
-        // Never treat our own seated control as the send action.
-        if (btn.classList && btn.classList.contains('psx-btn')) continue
-        if (btn.disabled) continue
-        if (!(btn.offsetWidth || btn.offsetHeight)) continue
-        var name = String(btn.getAttribute('aria-label') || btn.getAttribute('title') || btn.textContent || '')
-        if (/发送|send|submit/i.test(name)) return btn
-        candidate = btn
-      }
-      // The composer's submit action is the last visible button in its tool row.
-      return candidate
-    }
-
-    // ---------------------------------------------------------------- manual-send guard
-    // The guard is deliberately independent of any assumed composer ancestry: dsh
-    // renders the composer through layers we do not control, so the only anchors
-    // we trust are the click target's own attributes and the editor's geometry.
-    function isComposerEditor(editor) {
-      if (!(editor instanceof HTMLElement)) return false
-      if (!(editor.offsetWidth || editor.offsetHeight)) return false
-      var rect = editor.getBoundingClientRect()
-      var viewport = window.innerHeight || 768
-      // The main composer sits in the lower part of the frame; side panels and
-      // settings sheets usually sit higher (or are not contenteditable at all).
-      return rect.top > viewport * 0.3
-    }
-
-    function installSendGuard(ctx) {
-      function blockerFor(event) {
-        var status = store.state.status
-        if (!status || !status.task) return null
-        var target = event.target
-        if (!(target instanceof HTMLElement)) return null
-        // Never touch our own controls or the open card.
-        if (target.closest('.psx-card') || target.closest('.psx-btn')) return null
-
-        if (event.type === 'keydown') {
-          if (event.key !== 'Enter' || event.shiftKey || event.altKey) return null
-          if (event.isComposing) return null
-          var editor = target.closest('[contenteditable="true"]')
-          if (!editor || !isComposerEditor(editor)) return null
-          var editorRect = editor.getBoundingClientRect()
-          return {
-            kind: 'enter',
-            editor: editor,
-            anchor: { left: editorRect.left, top: editorRect.top, width: editorRect.width, bottom: editorRect.bottom, height: editorRect.height },
-          }
-        }
-
-        if (event.type === 'click') {
-          var button = target.closest('button, [role="button"]')
-          if (!button || button.disabled) return null
-          var name = String(button.getAttribute('aria-label') || button.getAttribute('title') || button.textContent || '')
-          if (!/发送|send|submit|提交/i.test(name)) return null
-          var buttonRect = button.getBoundingClientRect()
-          return {
-            kind: 'click',
-            button: button,
-            anchor: { left: buttonRect.left, top: buttonRect.top, width: buttonRect.width, bottom: buttonRect.bottom, height: buttonRect.height },
-          }
-        }
-
-        return null
-      }
-
-      function onEvent(event) {
-        if (store.guard.bypass) return
-        var hit = blockerFor(event)
-        if (!hit) return
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        store.guard.pendingReplay = hit
-        patch({
-          open: true,
-          confirm: { sessionId: store.state.sessionId, time: localWhen(store.state.status.task.fireAtMs) },
-          anchor: hit.anchor,
-          status: store.state.status,
-        })
-      }
-
-      ctx.effect(function () {
-        document.addEventListener('keydown', onEvent, true)
-        document.addEventListener('click', onEvent, true)
-        // Dev-only probe: `__psxPromptSchedulerDebug()` in DevTools tells whether the
-        // guard sees a pending task and the composer controls.
-        try {
-          window.__psxPromptSchedulerDebug = function () {
-            return {
-              task: !!(store.state.status && store.state.status.task),
-              composer: !!store.guard.composerEl,
-              submit: !!store.guard.submitBtn,
-              bypass: store.guard.bypass,
-            }
-          }
-        } catch (e) { /* non-browser context */ }
-        return function () {
-          document.removeEventListener('keydown', onEvent, true)
-          document.removeEventListener('click', onEvent, true)
-          try { delete window.__psxPromptSchedulerDebug } catch (e) { /* ignore */ }
-        }
-      }, 'prompt-scheduler: manual send guard')
-    }
-
-    function replayManualSend() {
-      var composer = store.guard.composerEl
-      var pending = store.guard.pendingReplay
-      var button = store.guard.submitBtn
-      if (!button && pending && pending.button) button = pending.button
-      if ((!button || (composer && !composer.contains(button))) && composer) button = findSubmitButton(composer, null)
-      store.guard.bypass = true
-      try {
-        if (button) button.click()
-        else if (pending && pending.kind === 'enter' && pending.editor) {
-          pending.editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true }))
-        }
-      } catch (e) { /* host DOM may have changed */ }
-      setTimeout(function () { store.guard.bypass = false }, 400)
-    }
-
-    // ---------------------------------------------------------------- popover shell
+    // ---------------------------------------------------------------- popover
     function OverlayHost() {
       var state = useStore()
       var t = useT()
       if (!state.open) return null
       return h(PopoverPosition, { anchor: state.anchor },
-        h('div', {
-          className: 'psx-card',
-          role: 'dialog',
-          'aria-modal': 'false',
-          'aria-label': t('title'),
-        }, state.confirm ? h(ConfirmCard) : h(ScheduleCard))
+        h('div', { className: 'psx-card', role: 'dialog', 'aria-modal': 'false', 'aria-label': t('title') }, h(ScheduleCard))
       )
     }
 
-    // ---------------------------------------------------------------- confirm card
-    function ConfirmCard() {
-      var t = useT()
-      var state = useStore()
-      var [busy, setBusy] = React.useState(false)
-      var [error, setError] = React.useState('')
-
-      var sendNow = function () {
-        if (busy) return
-        setBusy(true)
-        setError('')
-        var sessionId = state.confirm.sessionId || state.sessionId
-        callHost('/cancel', { sessionId: sessionId }).then(function () {
-          patch({ status: { task: null } })
-          closePopover()
-          replayManualSend()
-        }).catch(function (err) {
-          setError(t('errPrefix') + messageOf(err, t))
-        }).then(function () { setBusy(false) })
-      }
-
-      React.useEffect(function () {
-        var onKey = function (event) { if (event.key === 'Escape') { event.stopPropagation(); closePopover() } }
-        document.addEventListener('keydown', onKey, true)
-        return function () { document.removeEventListener('keydown', onKey, true) }
-      }, [])
-
-      return h(React.Fragment, null,
-        h('div', { className: 'psx-head' },
-          h('span', { className: 'psx-confirm-title' }, t('confirmTitle')),
-          h('button', { type: 'button', className: 'psx-iconbtn', 'aria-label': t('close'), title: t('close'), onClick: closePopover }, h(CloseIcon))
-        ),
-        h('p', { className: 'psx-confirm-body', style: { margin: 0 } },
-          t('confirmBody').replace('{time}', state.confirm.time || '')),
-        error ? h('p', { className: 'psx-msg err', role: 'alert', style: { margin: 0 } }, error) : null,
-        h('div', { className: 'psx-foot' },
-          h('button', { type: 'button', className: 'psx-btn-ghost', onClick: function () { closePopover() } }, t('keepTimer')),
-          h('div', { className: 'psx-foot-right' },
-            h('button', { type: 'button', className: 'psx-btn-primary', disabled: busy, onClick: sendNow }, t('sendNow'))
-          )
-        )
-      )
-    }
-
-    // ---------------------------------------------------------------- schedule card
     function ScheduleCard() {
       var t = useT()
       var state = useStore()
       var [cfg, setCfg] = React.useState(null)
-      var [status, setStatus] = React.useState(state.status || null)
       var [mode, setMode] = React.useState('offpeak')
       var [date, setDate] = React.useState('')
       var [time, setTime] = React.useState('')
+      var [editing, setEditing] = React.useState(!state.timer)
       var [phase, setPhase] = React.useState(null)
       var [busy, setBusy] = React.useState(false)
       var [loading, setLoading] = React.useState(true)
@@ -635,24 +568,23 @@ window.__ModuleLoader__.load({
       var [ok, setOk] = React.useState('')
       var cardRef = React.useRef(null)
 
-      var draft = String(state.draft || '')
-      var task = status && status.task ? status.task : null
+      var timer = state.timer
 
       var load = React.useCallback(function () {
         setLoading(true)
         return Promise.all([
           callHost('/presets', {}),
-          callHost('/status', { sessionId: state.sessionId }),
+          callHost('/timer', { sessionId: state.sessionId }),
         ]).then(function (results) {
           var nextCfg = results[0] || null
-          var nextStatus = results[1] || null
+          var nextTimer = (results[1] && results[1].timer) || null
           setCfg(nextCfg)
-          setStatus(nextStatus)
-          patch({ status: nextStatus })
-          if (nextStatus && nextStatus.task) {
+          patch({ timer: nextTimer })
+          armEngine()
+          if (nextTimer) {
             setMode('custom')
-            setDate(dateOf(nextStatus.task.fireAtMs))
-            setTime(clockOf(nextStatus.task.fireAtMs))
+            setDate(dateOf(nextTimer.fireAtMs))
+            setTime(clockOf(nextTimer.fireAtMs))
           } else if (nextCfg && nextCfg.nextOffPeak) {
             setDate(function (prev) { return prev || nextCfg.nextOffPeak.date })
             setTime(function (prev) { return prev || shortClock(nextCfg.nextOffPeak.time) })
@@ -669,9 +601,7 @@ window.__ModuleLoader__.load({
         var onKey = function (event) { if (event.key === 'Escape') { event.stopPropagation(); closePopover() } }
         var onDown = function (event) {
           if (cardRef.current && cardRef.current.contains(event.target)) return
-          var btn = store.guard.composerEl && event.target instanceof HTMLElement
-            ? event.target.closest('.psx-btn') : null
-          if (btn) return
+          if (event.target instanceof Element && event.target.closest('.psx-btn')) return
           closePopover()
         }
         document.addEventListener('keydown', onKey, true)
@@ -687,14 +617,14 @@ window.__ModuleLoader__.load({
         var clock = normalizeClock(time)
         if (!date || !clock) { setPhase(null); return function () {} }
         var alive = true
-        var timer = setTimeout(function () {
+        var handle = setTimeout(function () {
           callHost('/phase', { date: date, time: clock }).then(function (res) {
             if (alive) setPhase(res)
           }).catch(function (err) {
             if (alive) setPhase({ error: messageOf(err, t) })
           })
         }, 200)
-        return function () { alive = false; clearTimeout(timer) }
+        return function () { alive = false; clearTimeout(handle) }
       }, [mode, date, time, t])
 
       var phaseNow = cfg ? cfg.phaseNow : null
@@ -703,131 +633,131 @@ window.__ModuleLoader__.load({
       var customPast = customPhase && typeof customPhase.minutesUntil === 'number' && customPhase.minutesUntil < 1
       var targetTime = mode === 'offpeak' ? (nextOffpeak ? shortClock(nextOffpeak.time) : '') : shortClock(time)
       var targetDate = mode === 'offpeak' ? (nextOffpeak ? nextOffpeak.date : '') : date
-      var canSubmit = !busy && !loading && !!state.sessionId && draft.trim().length > 0 &&
-        (mode === 'offpeak' ? !!nextOffpeak : (!!date && !!normalizeClock(time) && !customPast))
+      var canSubmit = !busy && !loading && !!state.sessionId && (mode === 'offpeak' ? !!nextOffpeak : (!!date && !!normalizeClock(time) && !customPast))
 
       var submit = function () {
-        if (busy) return
-        if (!draft.trim()) { setError(t('draftEmpty')); return }
-        if (mode === 'custom' && (!date || !normalizeClock(time))) { setError(t('invalidTime')); return }
-        if (mode === 'custom' && customPast) { setError(t('invalidFuture')); return }
+        if (busy || !canSubmit) return
         setBusy(true)
         setError('')
         setOk('')
-        var payload = {
-          sessionId: state.sessionId,
-          prompt: draft,
-          title: deriveTitle(draft) || t('title'),
-          replace: !!task,
-        }
+        var payload = { sessionId: state.sessionId }
         if (mode === 'offpeak') payload.when = 'offpeak'
         else { payload.date = date; payload.time = normalizeClock(time) }
-        callHost('/create', payload).then(function (res) {
-          var nextTask = res && res.task ? res.task : null
-          setStatus(function (prev) { return Object.assign({}, prev, { task: nextTask }) })
-          patch({ status: Object.assign({}, status, { task: nextTask }), rev: store.state.rev + 1 })
-          setOk(task ? t('replaced') : t('created'))
-          return load()
+        callHost('/timer/set', payload).then(function (res) {
+          var nextTimer = (res && res.timer) || null
+          patch({ timer: nextTimer, rev: store.state.rev + 1 })
+          if (nextTimer) {
+            setMode('custom')
+            setDate(dateOf(nextTimer.fireAtMs))
+            setTime(clockOf(nextTimer.fireAtMs))
+          }
+          setEditing(false)
+          setOk(timer ? t('changed') : t('created'))
+          armEngine()
         }).catch(function (err) {
           setError(t('errPrefix') + messageOf(err, t))
         }).then(function () { setBusy(false) })
       }
 
-      var cancelTask = function () {
+      var cancelTimer = function () {
         if (busy) return
         setBusy(true)
         setError('')
-        callHost('/cancel', { sessionId: state.sessionId }).then(function () {
+        callHost('/timer/clear', { sessionId: state.sessionId }).then(function () {
+          patch({ timer: null, rev: store.state.rev + 1 })
+          setEditing(true)
           setOk(t('cancelled'))
-          return load()
         }).catch(function (err) {
-          setError(t('deleteFailed') + messageOf(err, t))
+          setError(t('errPrefix') + messageOf(err, t))
         }).then(function () { setBusy(false) })
       }
 
-      var pendingLine = task
-        ? h('div', { className: 'psx-dotline' },
-            h('span', null, t('pendingAt')),
-            h('b', null, localWhen(task.fireAtMs)),
-            h('span', { className: phaseChipClass(task.phase) }, phaseLabel(t, task.phase)))
+      var armedLine = timer && !editing
+        ? h('div', null,
+            h('div', { className: 'psx-armed' },
+              h(ClockIcon(14)),
+              h('span', null, t('armedAt').split('{time}')[0]),
+              h('b', null, clockOf(timer.fireAtMs)),
+              h('span', null, t('armedAt').split('{time}')[1] || '')
+            ),
+            h('p', { className: 'psx-muted', style: { margin: '6px 0 0' } }, t('hint') + ' ' + t('emptyHint'))
+          )
         : null
 
       var detail = []
-      if (task) {
-        if (draft && draft !== task.prompt) detail.push(h('p', { key: 'diff', className: 'psx-muted', style: { margin: 0 } }, t('replaceHint')))
-      } else if (mode === 'offpeak') {
+      if (!editing && !timer) {
         if (!cfg) detail.push(h('p', { key: 'loading', className: 'psx-muted', style: { margin: 0 } }, t('loading')))
-        else if (phaseNow && phaseNow.phase === 'base') detail.push(h('p', { key: 'base', className: 'psx-muted', style: { margin: 0 } }, t('nowBase')))
-        else if (nextOffpeak && typeof nextOffpeak.minutesUntil === 'number' && nextOffpeak.minutesUntil <= 2) {
-          detail.push(h('p', { key: 'now', className: 'psx-muted', style: { margin: 0 } }, t('nowOffpeak')))
-        } else if (nextOffpeak && phaseNow && phaseNow.phase === 'offpeak') {
-          detail.push(h('p', { key: 'edge', className: 'psx-muted', style: { margin: 0 } }, t('edgeOffpeak') + ' ' + displayWhen(nextOffpeak.date, nextOffpeak.time)))
-        } else if (nextOffpeak) {
-          detail.push(h('p', { key: 'next', className: 'psx-muted', style: { margin: 0 } },
-            t('nextOffpeak') + ' ' + displayWhen(nextOffpeak.date, nextOffpeak.time) +
-            (nextOffpeak.minutesUntil > 0 ? '（' + humanGap(nextOffpeak.minutesUntil) + t('after') + '）' : '')))
-        }
       }
-      if (!task && mode === 'custom' && customPhase) {
-        if (customPast) detail.push(h('p', { key: 'past', className: 'psx-msg err', style: { margin: 0 } }, t('invalidFuture')))
-        else if (customPhase.phase === 'peak' && customPhase.nextOffPeak) {
-          detail.push(h('p', { key: 'peak', className: 'psx-muted', style: { margin: 0 } }, t('customPeakHint') + ' ' + displayWhen(customPhase.nextOffPeak.date, customPhase.nextOffPeak.time)))
-        } else if (customPhase.weekend) {
-          detail.push(h('p', { key: 'weekend', className: 'psx-muted', style: { margin: 0 } }, t('customWeekendNote')))
-        } else if (customPhase.holiday) {
-          detail.push(h('p', { key: 'holiday', className: 'psx-muted', style: { margin: 0 } }, t('customHolidayNote')))
+      if (editing) {
+        if (mode === 'offpeak') {
+          if (!cfg) detail.push(h('p', { key: 'loading', className: 'psx-muted', style: { margin: 0 } }, t('loading')))
+          else if (phaseNow && phaseNow.phase === 'base') detail.push(h('p', { key: 'base', className: 'psx-muted', style: { margin: 0 } }, t('nowBase')))
+          else if (nextOffpeak && typeof nextOffpeak.minutesUntil === 'number' && nextOffpeak.minutesUntil <= 2) {
+            detail.push(h('p', { key: 'now', className: 'psx-muted', style: { margin: 0 } }, t('nowOffpeak')))
+          } else if (nextOffpeak && phaseNow && phaseNow.phase === 'offpeak') {
+            detail.push(h('p', { key: 'edge', className: 'psx-muted', style: { margin: 0 } }, t('edgeOffpeak') + ' ' + displayWhen(nextOffpeak.date, nextOffpeak.time)))
+          } else if (nextOffpeak) {
+            detail.push(h('p', { key: 'next', className: 'psx-muted', style: { margin: 0 } },
+              t('nextOffpeak') + ' ' + displayWhen(nextOffpeak.date, nextOffpeak.time) +
+              (nextOffpeak.minutesUntil > 0 ? '（' + humanGap(nextOffpeak.minutesUntil) + t('after') + '）' : '')))
+          }
+        } else if (customPhase) {
+          if (customPast) detail.push(h('p', { key: 'past', className: 'psx-msg err', style: { margin: 0 } }, t('invalidFuture')))
+          else if (customPhase.phase === 'peak' && customPhase.nextOffPeak) {
+            detail.push(h('p', { key: 'peak', className: 'psx-muted', style: { margin: 0 } }, t('customPeakHint') + ' ' + displayWhen(customPhase.nextOffPeak.date, customPhase.nextOffPeak.time)))
+          } else if (customPhase.weekend) {
+            detail.push(h('p', { key: 'weekend', className: 'psx-muted', style: { margin: 0 } }, t('customWeekendNote')))
+          } else if (customPhase.holiday) {
+            detail.push(h('p', { key: 'holiday', className: 'psx-muted', style: { margin: 0 } }, t('customHolidayNote')))
+          }
+        } else if (phase && phase.error) {
+          detail.push(h('p', { key: 'phaseErr', className: 'psx-msg err', style: { margin: 0 } }, phase.error))
         }
-      } else if (!task && mode === 'custom' && phase && phase.error) {
-        detail.push(h('p', { key: 'phaseErr', className: 'psx-msg err', style: { margin: 0 } }, phase.error))
       }
 
-      var ruleText = (cfg && cfg.offPeakNote) || t('ruleFallback')
       var sourceText = cfg && cfg.source === 'cost-meter' ? t('ruleCostMeter') : cfg && cfg.source === 'plugin-config' ? t('ruleConfig') : t('ruleBuiltin')
 
       var chip = customPhase
         ? h('span', { className: phaseChipClass(customPhase.phase) }, phaseLabel(t, customPhase.phase))
         : null
 
-      var timeRow = mode === 'offpeak'
-        ? null
-        : h('div', { className: 'psx-row' },
-            h('input', {
-              className: 'psx-input psx-date', type: 'date', value: date, 'aria-label': t('customHint'),
-              onChange: function (event) { setDate(event.target.value); setError(''); setOk('') },
-            }),
-            h('input', {
-              className: 'psx-input psx-time', type: 'time', value: time, 'aria-label': t('customHint'),
-              onChange: function (event) { setTime(event.target.value); setError(''); setOk('') },
-            }),
-            chip
-          )
+      var editorBody = editing
+        ? [
+            h('div', { key: 'seg', className: 'psx-row' },
+              h('div', { className: 'psx-seg', role: 'tablist', 'aria-label': t('title') },
+                h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === 'offpeak'), onClick: function () { setMode('offpeak'); setError(''); setOk('') } }, t('modeOffpeak')),
+                h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === 'custom'), onClick: function () { setMode('custom'); setError(''); setOk('') } }, t('modeCustom'))
+              )
+            ),
+            mode === 'custom'
+              ? h('div', { key: 'custom', className: 'psx-row' },
+                  h('input', { className: 'psx-input psx-date', type: 'date', value: date, 'aria-label': t('customHint'), onChange: function (e) { setDate(e.target.value); setError(''); setOk('') } }),
+                  h('input', { className: 'psx-input psx-time', type: 'time', value: time, 'aria-label': t('customHint'), onChange: function (e) { setTime(e.target.value); setError(''); setOk('') } }),
+                  chip
+                )
+              : null,
+          ]
+        : []
 
       return h('div', { ref: cardRef },
         h('div', { className: 'psx-head' },
           h('span', { className: 'psx-title' }, t('title')),
           h('button', { type: 'button', className: 'psx-iconbtn', 'aria-label': t('close'), title: t('close'), onClick: closePopover }, h(CloseIcon))
         ),
-        pendingLine,
-        h('div', { className: 'psx-preview', title: draft || '' }, draft || t('draftEmpty')),
-        detail,
-        task ? null : h('div', { className: 'psx-row' },
-          h('div', { className: 'psx-seg', role: 'tablist', 'aria-label': t('title') },
-            h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === 'offpeak'), onClick: function () { setMode('offpeak'); setError(''); setOk('') } }, t('modeOffpeak')),
-            h('button', {
-              type: 'button', role: 'tab', 'aria-selected': String(mode === 'custom'),
-              onClick: function () { setMode('custom'); setError(''); setOk('') },
-            }, t('modeCustom'))
-          ),
-          mode === 'custom' ? null : null
-        ),
-        task ? null : timeRow,
+        armedLine,
+        armedLine ? null : h('p', { className: 'psx-muted', style: { margin: 0 } }, t('hint')),
+        armedLine ? null : editorBody,
+        armedLine ? null : detail,
         error ? h('p', { className: 'psx-msg err', role: 'alert', style: { margin: 0 } }, error) : null,
         ok ? h('p', { className: 'psx-msg ok', role: 'status', style: { margin: 0 } }, ok) : null,
         h('div', { className: 'psx-foot' },
-          h('span', { className: 'psx-muted', title: ruleText + ' · ' + sourceText }, t('keepRunning')),
+          h('span', { className: 'psx-muted', title: ((cfg && cfg.offPeakNote) || t('ruleFallback')) + ' · ' + t('keepRunning') },
+            t('keepRunning') + ' · ' + sourceText),
           h('div', { className: 'psx-foot-right' },
-            task ? h('button', { type: 'button', className: 'psx-btn-ghost psx-btn-danger', disabled: busy, onClick: cancelTask }, t('cancelTimer')) : null,
-            h('button', { type: 'button', className: 'psx-btn-primary', disabled: !canSubmit, onClick: submit }, busy ? t('loading') : task ? t('replace') : t('set'))
+            armedLine ? h('button', { type: 'button', className: 'psx-btn-ghost psx-btn-danger', disabled: busy, onClick: cancelTimer }, t('cancelTimer')) : null,
+            armedLine
+              ? h('button', { type: 'button', className: 'psx-btn-ghost', onClick: function () { setEditing(true); setOk('') } }, t('change'))
+              : h('button', { type: 'button', className: 'psx-btn-primary', disabled: !canSubmit, onClick: submit }, busy ? t('loading') : t('set'))
           )
         )
       )
@@ -875,7 +805,7 @@ window.__ModuleLoader__.load({
         }, OverlayHost)
       })
 
-      installSendGuard(ctx)
+      startEngine(ctx)
     }
 
     return {

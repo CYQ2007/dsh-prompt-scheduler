@@ -3,59 +3,46 @@
 [![CI](https://github.com/CYQ2007/dsh-prompt-scheduler/actions/workflows/ci.yml/badge.svg)](https://github.com/CYQ2007/dsh-prompt-scheduler/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Write the message in the normal dsh composer, click the small clock button next to **send**, pick a
-time — and dsh sends that message **exactly as if you had pressed send**, when it is cheapest.
+**The thing being scheduled is the press of *send* — not a message.**
+
+Write in the composer, click the small clock next to the send button, pick a time. At that time the
+plugin presses send for you, so what leaves the composer is **whatever is in it at that moment**. No
+message snapshot, no "scheduled messages" list, and the draft is never captured or cleared — edit the
+text before the time and the edited text is what gets sent.
 
 A plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh). The Chinese
 README is the primary one: [README.md](README.md).
 
-## What it does
+## Behaviour
 
-- **No new editor**: the prompt stays in the composer. The clock button only decides *when*.
-- **A small anchored card**, no dimmed backdrop, no focus steal; the composer draft is never cleared.
-- **Two timing modes**: *Off-peak* (the next instant that is genuinely off-peak under DeepSeek's
-  official rules) or *Custom* (any date/time, labelled peak / off-peak / flat).
-- **Normal delivery**: the Host half owns one timer and, when it fires, admits the text through the
-  ordinary prompt path (`sessionController.prompt`) — a plain user message and a normal turn, not the
-  reminder / automation-task engine.
-- **One scheduled message per session** — the next prompt depends on the previous reply, so nothing is
-  queued behind it. While one is pending you can inspect, replace, or cancel it.
-- **Guard against double sends**: if a message is already scheduled and you press send/Enter, a small
-  confirmation appears first.
-- **Agent tool** `prompt_schedule` (status / create / cancel).
-- **Standalone**: no dependency on other plugins; without `cost-meter` it uses the built-in DeepSeek
-  official rules.
-
-## Peak / off-peak rules
-
-- Peak = UTC `01:00–04:00` and `06:00–10:00` (Beijing `09:00–12:00`, `14:00–18:00`), excluding Beijing
-  weekends, Chinese public holidays, and before the effective timestamp.
-- Everything else is off-peak (half price); weekends and holidays are off-peak all day.
-- Off-peak mode guarantees the target is not peak: if "now + 60s" would cross into peak, it jumps to
-  the end of that peak window (13:59 → 18:00, not 14:00).
-- Source priority: plugin config > `cost-meter` ledger if present > built-in official constants.
-
-## Install
-
-Requires dsh with Node.js `>= 22.19`.
-
-```text
-# from npm (once published)
-dsh plugin --profile <profile> add dsh-prompt-scheduler
-# then enable the bundle in Settings → Plugins
-
-# from this checkout
-dsh plugin --profile <profile> add <absolute path to this folder>
-```
-
-Refresh the page (Ctrl+R) if the button does not appear. Uninstalling: disable/remove the bundle in the
-plugin manager.
+- **Only the deadline is stored** — never the message text.
+- **It really presses send**: it clicks the composer's send action at the appointed time (falling back
+  to a synthetic Enter in the editor). That is the same operation a human performs, so it produces an
+  ordinary user message and an ordinary turn.
+- **Small anchored card**, no dimmed backdrop, no focus steal; click-outside or Esc closes it.
+- **Off-peak or custom time**; off-peak means the next instant that is genuinely off-peak under
+  DeepSeek's official rules, custom labels the target as peak / off-peak / flat.
+- **Empty composer is skipped** (and the timer is cancelled) instead of sending an empty message.
+- **Multiple tabs don't double-send**: the first tab to reach the deadline claims it via a localStorage
+  marker; the others drop their timer.
+- **Standalone**: no dependency on other plugins; without `cost-meter` the built-in DeepSeek official
+  rules apply.
 
 ## Limitations
 
-- dsh must be running at the scheduled time. A missed task is caught up on the next launch (within a
-  configurable grace, 24h by default) and may then be billed at peak price.
-- One-shot only; recurring rules are not implemented yet.
+- The DSH page must stay open — pressing send happens in the page.
+- More than 5 minutes overdue, or an empty composer, cancels the timer instead of sending late.
+- One timer per session: arming again overwrites the previous deadline.
+
+## Install
+
+```text
+dsh plugin --profile <profile> add dsh-prompt-scheduler   # from npm, once published
+dsh plugin --profile <profile> add <absolute path>        # from this checkout
+```
+
+Then enable the bundle in Settings → Plugins and refresh the page (Ctrl+R). Verified on dsh
+`0.2.1-rc.5` and `0.2.2-rc.1`.
 
 ## Development
 
@@ -66,12 +53,10 @@ npm test
 npm run pack:dry
 ```
 
-Tests run without network and without a live dsh: the time-zone and peak-rule layers are pure
-functions, and the host smoke test drives the HTTP routes and the timer → prompt delivery path with a
-fake `sessionController` and a fake clock.
+Tests run without network and without a live dsh: the peak/time layers are pure functions and the host
+smoke test drives the HTTP routes against an isolated `$DSH_HOME` with a frozen clock.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch / commit / PR flow and
-[docs/RELEASING.md](docs/RELEASING.md) for the release checklist.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/RELEASING.md](docs/RELEASING.md).
 
 ## License
 

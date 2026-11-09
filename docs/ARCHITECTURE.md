@@ -4,108 +4,101 @@
 
 ## 一句话
 
-提示词始终在输入框里；浏览器端只负责把「这条内容 + 什么时候发」交给 Host。Host 自己计时，到点通过
-**普通的 prompt 投放路径**把这条消息作为用户消息送进同一个会话，开一轮正常对话。
+**定时的对象是「按下发送」这个动作。** 插件只登记一个截止时间；到点由浏览器端在 composer 上发起一次
+发送（点击发送按钮 / 退化合成 Enter），因此发出去的是那一刻输入框里的内容。插件从不保存、不预览、
+不清空、不替换用户的提示词。
 
 ## 分层
 
 ```
 ┌──────────────────────── 浏览器（client.js） ─────────────────────────┐
-│ conversation.input.right  发送按钮旁的小时钟（28×28，宿主工具行样式）  │
-│   └─ 捕获：sessionId、composer 草稿（useInput 选择器）、按钮矩形       │
+│ conversation.input.right  发送按钮旁的小时钟                          │
 │ shell.overlay             贴着按钮的小卡片（无蒙版、不抢焦点）          │
-│   ├─ 未设定：谷时 / 自定义 + 「设定定时」                             │
-│   └─ 已设定：目标时间 + 内容预览 + 「替换定时 / 取消定时」              │
-│ 手动发送护栏（document 捕获阶段）：已设定时拦截点击发送/回车 → 小确认   │
+│   ├─ 未设定：谷时 / 自定义 + 「设定」                                 │
+│   └─ 已设定：将于 HH:MM 自动按发送 + 「改时间 / 取消定时」              │
+│ 计时引擎：每 5 秒轮询 /timer + 本地 setTimeout；到点 pressSend()        │
+│   ├─ pressSend：按 aria-label 找发送按钮并 click；找不到再用编辑框发 Enter│
+│   ├─ 输入框为空 → 取消定时，不发                                       │
+│   ├─ 过期超过 5 分钟 → 取消定时，不补发                                │
+│   └─ 多标签页：localStorage 抢占标记，先到者按一次发送                  │
 │ 数据来源：只调本插件 Host 路由（fetch 同源 + 自定义 CSRF 头）          │
 └───────────────────────────────┬─────────────────────────────────────┘
-                                │ POST /__dsh-prompt-scheduler/{presets,phase,status,create,cancel}
+                                │ POST /__dsh-prompt-scheduler/{presets,phase,timer,timer/set,timer/clear}
 ┌───────────────────────────────▼─────────────────────────────────────┐
-│ Host（index.js + lib/*.js）                                          │
+│ Host（index.js + lib/*.js）—— 只算峰谷、只存截止时间，绝不发送         │
 │  ├─ lib/peak.js       峰谷规则：cost-meter 账本（可选）→ 内置官方规则   │
 │  ├─ lib/time.js       展示时区工具（Intl 墙钟 ↔ 时刻）                 │
-│  ├─ lib/tasks.js      单条任务落盘（原子写，$DSH_HOME/storages/…）     │
-│  ├─ lib/scheduler.js  内存计时器、投递、重试、错过补发                  │
-│  ├─ HTTP 路由         单条限制、replace、错误码                        │
-│  └─ agent 工具        prompt_schedule（status / create / cancel）      │
+│  ├─ lib/deadline.js   截止时间落盘（原子写，$DSH_HOME/storages/…）     │
+│  └─ agent 工具        send_timer（status / set / clear）              │
 └───────────────────────────────┬─────────────────────────────────────┘
-                                │ 到点：sessionController.prompt({mode:'queue', content:[{type:'text',…}]})
+                                │ 页面里真正按下发送：普通用户消息 + 正常一轮
 ┌───────────────────────────────▼─────────────────────────────────────┐
-│ dsh 普通会话通道：admit 用户消息 → 唤醒 agent → 正常一轮              │
-│ （不经过提醒/自动化任务引擎，没有任何 [SCHEDULE REMINDER] framing）     │
+│ dsh 普通会话通道（与手动点击发送完全同一条路径）                       │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
 ## 关键设计决定
 
-### 1. 到点必须「像手动发送」，所以不用提醒引擎
+### 1. 定时的是动作，不是消息
 
-dsh 自带的提醒引擎会投递一条带 `[SCHEDULE REMINDER]` 外框的消息，并在自动化任务页留记录。用户要的是
-「这条消息就当我按时按了发送」：正常的用户消息、正常的回合、不产生自动化任务记录。因此 Host 自己持有
-计时器，到点调用 `sessionController.prompt({ mode: 'queue', content: [{ type: 'text', text }] })`——
-这正是 Web 端发送按钮最终走的同一个入口。
+用户的原话是"代替用户做发送这个操作，不管输入的内容"。因此：
 
-代价：插件需要自己负责持久化、重启续计时、补发窗口与失败重试（见 `lib/scheduler.js`）。
+- Host 只存 `fireAtMs`，**不存文本**；到点做什么完全由页面决定；
+- 到点发送的是当时的 composer 内容，所以用户在到点前改文字是**期望行为**，不是"内容和定时不一致"；
+- 不存在"已定时的消息"、"替换消息"、"错过补发一条旧内容"这些概念。
 
-### 2. 单条模型（一人一条）
+### 2. 为什么必须由浏览器端执行
 
-下一条提示词依赖上一条的回复，所以不存在"提前写好几条排队"的合理场景；多条同时到点只会互相干扰。
-UI 只有两种形态：**未设定** 与 **已设定**（替换/取消）；Host 端是硬约束：已有任务时 `/create` 返回
-`already_scheduled`，替换走 `replace: true`。
+composer 是页面里的编辑器，按下发送是页面内的交互；Host 没有"按发送"的 API（`sessionController.prompt`
+是直接投递消息，不是执行 UI 动作，而且那样就回到"定时消息"的老路）。所以：Host 提供确定性与峰谷计算，
+浏览器提供**动作执行**。
 
-### 3. 小窗口而不是模态
+代价：**页面必须开着**；页面关闭期间不会按下发送，也不会补发（过期超过 5 分钟直接取消）。
 
-需求是「点一下出现一个小窗口、不抢焦点、没有灰色蒙版」：卡片定位在按钮上方（空间不够时在下方），
-尺寸 320px 以内，只用 `--dsw-*` 变量与 0.5px 边框；不自动聚焦任何控件，点击外部/按 Esc 关闭，
-输入框里的草稿永远不清空（设定只是登记，不是消费草稿）。
+### 3. 存储只为了"重启后还知道几点该按"
 
-### 4. 手动发送护栏
+`$DSH_HOME/storages/prompt-scheduler/timer.json`（version 1，key = sessionId）保存
+`{ fireAtMs, createdAtMs }`。原子写（同目录 tmp + rename），损坏则回退空状态并告警。Host 从不触发，
+也从不清理过期条目——过期由客户端看到后决定（太旧取消、空输入取消、否则按发送）。
 
-已设定时，用户若又按发送/回车，会先弹一个确认（避免同一条发两次）。实现方式：
+### 4. 按发送的实现与兜底
 
-- 从本插件自己的按钮向上找到 composer 容器，再在其中定位发送按钮；
-- 在 document 捕获阶段拦 `click`（发送按钮）与 `keydown`（Enter，无修饰键、非输入法组合中）；
-- 确认后先 `POST /cancel` 清掉任务，再用一个 400ms 的 bypass 标记重放这次点击（等价于正常发送）。
+- 优先找带"发送 / send / submit / 提交"的可访问名称的按钮（排除本插件自己的控件），取最靠近视口右下角的
+  一个点击；
+- 找不到按钮时，退化到"最靠下的 contenteditable 上派发一次 Enter"；
+- 两者都失败 → 不解锁本次触发，5 秒后的轮询会重试（不会凭空"成功"）。
 
-失败即放行：找不到 composer/发送按钮时不做任何拦截，宁可少拦也不卡住发送。
+### 5. 多标签页与重复发送
 
-### 5. 峰谷判定只有一处
+同一 workspace 打开两个标签页时，两边都会看到同一 deadline。按发送前用 localStorage 抢占标记
+（key 含 sessionId 与 fireAtMs），先到者写标记并发送；后到者发现标记已存在则直接清掉自己的定时。
 
-所有"什么时间算谷价"的判断在 `lib/peak.js`；浏览器端不复制规则，只展示 Host 给出的
-`phaseNow / nextOffPeak / phase`。规则数据优先读 cost-meter 账本（用户在那边改窗口会自动跟随），
-读不到就用内置的 DeepSeek 官方常数——因此**不装 cost-meter 也能独立工作**，它只是一个可选增强。
+### 6. 峰谷判定只有一处
 
-窗口是 UTC 小时半开区间，周末/节假日按北京日历优先判谷。「谷时」模式找的是下一个非峰时时刻；
-如果 `now + 60s` 会跨进峰时，就顺延到峰段结束（13:59 → 18:00），这条不变量有专门测试。
-
-### 6. 落盘与恢复
-
-单条任务存在 `$DSH_HOME/storages/prompt-scheduler/tasks.json`（version 1，key = sessionId）。写入用
-同目录 `.tmp` + rename 原子替换；插件激活时读盘并为每条任务装计时器；已到点且在宽限（默认 24h）内的
-任务在 2 秒后补发，超期记 `missed` 不发送。卸载时清掉全部计时器。
+所有"什么时间算谷价"的判断在 `lib/peak.js`；浏览器端不复制规则，只展示 Host 给的
+`phaseNow / nextOffPeak / phase`。规则数据优先读 cost-meter 账本，读不到就用内置的 DeepSeek 官方常数——
+所以不装 cost-meter 也能独立工作，它只是一个可选增强。
 
 ## HTTP 契约（摘要）
 
 完整字段见 [README.md](../README.md) 的「内部 HTTP 接口」。要点：
 
-- 前缀路由 `/__dsh-prompt-scheduler`，只接受 `POST`；要求头 `x-dsh-prompt-scheduler: 1`（跨源请求会触发
-  预检，而路由不应答预检 → 天然 CSRF 门）。
-- 业务失败 `HTTP 200 + {ok:false, code, message}`，协议错误才用 4xx／405。
-- 错误码：`invalid_session` / `invalid_prompt` / `invalid_time` / `not_future` /
-  `already_scheduled` / `session_unavailable` / `unknown_subpath`。
+- 前缀路由 `/__dsh-prompt-scheduler`，只接受 `POST`；要求头 `x-dsh-prompt-scheduler: 1`（跨源请求触发的
+  预检本路由不应答 → 天然 CSRF 门）。
+- 业务失败 `HTTP 200 + {ok:false, code, message}`，协议错误才用 4xx/405。
+- 错误码：`invalid_session` / `invalid_time` / `not_future` / `unknown_subpath`。
 
 ## 可测性
 
-- `lib/time.js`、`lib/peak.js`、`lib/tasks.js` 的解析是纯函数，`node:test` 直接测。
-- `lib/scheduler.js` 的时钟、计时器、UUID 可注入；`test/host-smoke.mjs` 用假 `sessionController`
-  + 假时钟驱动完整链路（create → 触发 → prompt 参数 → 状态/落盘），不需要真实 dsh。
-- 真机验收（按钮位置、小窗口、手动发送护栏、真实投递）由维护者在发布前手工跑，见
-  [RELEASING.md](RELEASING.md)。
+- `lib/time.js`、`lib/peak.js`、`lib/deadline.js` 的解析是纯函数，`node:test` 直接测；
+  `lib/deadline.js` 允许注入 fs 与路径。
+- `test/host-smoke.mjs` 用固定 `Date.now` + 独立 `$DSH_HOME` 沙箱开跑全部路由，不需要真实 dsh。
+- 浏览器端的按键/点击行为无法在 CI 里跑，靠发布前的真机检查单（[RELEASING.md](RELEASING.md)）。
 
 ## 已知边界
 
-- 一次性任务（`fireAtMs`）；重复规则未实现。
-- 计时依赖宿主进程的 `setTimeout`：宿主休眠/退出期间到点的任务靠下次激活的补发窗口兜底。
-- 单条限制与写盘都是单进程语义（多实例共享同一 `tasks.json` 时后写者赢；dsh 正常只加载一份）。
-- 投递是"先 prompt 再清任务"：消息已排队后立刻取消，agent 可能仍会收到该消息。
+- 页面关闭 / 系统休眠时不会按下发送；这是"动作型"定时的固有边界，已在 README 声明。
+- 按发送依赖 composer 的 DOM（按钮可访问名称 / contenteditable）。dsh 改结构时可能退化为 Enter 兜底或
+  失败；失败时不会有任何副作用（定时保持已设定，下轮轮询重试）。
+- 多标签页协调是 localStorage 级别的，极端竞态下理论上仍可能双发（窗口极小）。
 - 不查调休补班表：北京周六/周日一律谷价（与 cost-meter 口径一致）。

@@ -436,14 +436,13 @@ test('resolvePeakConfig：插件 config 覆盖 peakWindows / peakHolidays', () =
 // 插件 config 规整
 // ---------------------------------------------------------------------------
 
-test('normalizeConfig：timeZone / promptPrefix / 覆盖字段校验', () => {
+test('normalizeConfig：timeZone / 覆盖字段校验', () => {
+  // 第 6 轮起只保留 timeZone 与 peakWindows/peakHolidays 覆盖（不再有 promptPrefix）
   assert.deepEqual(normalizeConfig(undefined), {
     timeZone: 'Asia/Shanghai',
-    promptPrefix: '',
   })
-  assert.deepEqual(normalizeConfig({ timeZone: 'UTC', promptPrefix: '  【谷时】  ' }), {
+  assert.deepEqual(normalizeConfig({ timeZone: '  UTC  ' }), {
     timeZone: 'UTC',
-    promptPrefix: '【谷时】',
   })
   // 非法时区回退
   assert.equal(normalizeConfig({ timeZone: 'Not/AZone' }).timeZone, 'Asia/Shanghai')
@@ -455,9 +454,9 @@ test('normalizeConfig：timeZone / promptPrefix / 覆盖字段校验', () => {
   assert.deepEqual(normalizeConfig({ peakHolidays: ['2026-10-01'] }).peakHolidays, ['2026-10-01'])
   assert.deepEqual(normalizeConfig({ peakHolidays: null }).peakHolidays, [])
   assert.equal(normalizeConfig({ peakHolidays: ['2026-13-01'] }).peakHolidays, undefined)
-  // 未知字段忽略
-  assert.deepEqual(normalizeConfig({ offPeakWindows: [{ start: '00:30', end: '08:30' }] }), {
-    timeZone: 'Asia/Shanghai',
-    promptPrefix: '',
-  })
+  // 未知字段（旧版的 promptPrefix / offPeakWindows）忽略
+  assert.deepEqual(
+    normalizeConfig({ promptPrefix: '【x】', offPeakWindows: [{ start: '00:30', end: '08:30' }] }),
+    { timeZone: 'Asia/Shanghai' },
+  )
 })

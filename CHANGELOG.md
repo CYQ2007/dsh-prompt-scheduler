@@ -7,6 +7,27 @@
 
 暂无。
 
+## [0.3.0] - 2026-11-09
+
+**破坏性语义变更**：定时对象从「一条消息」改为「按下发送这个动作」。插件不再保存/预览/替换你的提示词，
+只登记一个截止时间；到点由浏览器端替你在 composer 上按一次发送，发出去的是**届时输入框里的内容**。
+
+### Changed
+
+- Host 不再投递任何消息：删除 `sessionController.prompt` 投递、重试、补发与 `session/event` 安全网，
+  删除 `lib/scheduler.js` / `lib/tasks.js`；只保留峰谷计算与截止时间存储（`lib/deadline.js`，
+  `$DSH_HOME/storages/prompt-scheduler/timer.json`）。
+- HTTP：`/status` `/create` `/cancel` 删除；新增 `/timer`、`/timer/set`、`/timer/clear`。
+  没有「已有一条要替换」的概念——再次设定直接覆盖。
+- agent 工具：`prompt_schedule` → `send_timer`（`status | set | clear`）。
+- 小窗口去掉了内容预览、替换、确认框：只剩时间选择与「改时间 / 取消定时」。
+- 到点未发送的情况：输入框为空、或已过期超过 5 分钟 → 取消定时（不再补发旧内容）。
+- 多标签页：用 localStorage 标记保证同一截止时间只按一次发送。
+
+### Removed
+
+- 配置项 `promptPrefix`、`catchUpMissed`、`missedGraceHours`、`autoCancelOnManualSend`。
+
 ## [0.2.1] - 2026-11-09
 
 ### Fixed
@@ -52,6 +73,8 @@
 首个公开版本：输入框工具行的闹钟按钮 + 模态对话框；谷时/自定义时间；同一会话单条；
 投递委托 dsh 内置提醒引擎；峰谷规则对齐 `cost-meter`；agent 工具 `prompt_schedule`；单测与冒烟测试。
 
-[Unreleased]: https://github.com/CYQ2007/dsh-prompt-scheduler/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/CYQ2007/dsh-prompt-scheduler/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/CYQ2007/dsh-prompt-scheduler/releases/tag/v0.3.0
+[0.2.1]: https://github.com/CYQ2007/dsh-prompt-scheduler/releases/tag/v0.2.1
 [0.2.0]: https://github.com/CYQ2007/dsh-prompt-scheduler/releases/tag/v0.2.0
 [0.1.0]: https://github.com/CYQ2007/dsh-prompt-scheduler/releases/tag/v0.1.0

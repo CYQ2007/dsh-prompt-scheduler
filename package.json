@@ -1,7 +1,7 @@
 {
   "name": "dsh-prompt-scheduler",
-  "version": "0.2.1",
-  "description": "Schedule the prompt you already typed: DSH sends it later — at the DeepSeek off-peak window or a time you pick — to cut API cost.",
+  "version": "0.3.0",
+  "description": "Arm a timer on the dsh send button: at the chosen time the plugin presses send for you, so the message that leaves the composer is whatever is in it then.",
   "keywords": [
     "dsh",
     "dsh-plugin",
