@@ -7,6 +7,23 @@
 
 暂无。
 
+## [0.3.2] - 2026-11-09
+
+### Fixed
+
+- 小卡片改为锚定**整张 composer 卡片顶部**（用 dsh 源码里的 `data-composer-card`），不再锚定按钮本身，
+  避免卡片盖住正在编辑的草稿文字、看起来"文字排错"。
+- 到点按发送时优先在 `[data-composer-card]` 内查找发送按钮与编辑框（源码核对：发送按钮只有
+  `aria-label` 稳定，CSS Modules 类名是哈希的），识别成功率更高。
+
+### Changed
+
+- 跟随 dsh 0.2.2 的响应式规则：hover 效果包进 `@media (hover: hover)`；
+  `(pointer: coarse)` 下输入框 16px 下限、按钮加高到 36px；卡片宽度在触屏下用
+  `min(360px, 100vw - 24px)`。
+- `docs/UPSTREAM.md` 增加源码核对结论（槽位渲染位置、`data-composer-card`、发送按钮可访问名称、
+  移动端规则），并记录核对用的 fork commit `fcc0ad4`。
+
 ## [0.3.1] - 2026-11-09
 
 ### Fixed

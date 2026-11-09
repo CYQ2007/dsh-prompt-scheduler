@@ -112,7 +112,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- styles
     var STYLE = '' +
       '.psx-btn{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:999px;background:var(--dsw-specific-selector,transparent);color:var(--dsw-alias-label-primary);cursor:pointer;position:relative;font-size:0;line-height:0;flex:none;transition:background-color var(--ds-transition-duration,.2s) var(--ds-ease-in-out,ease)}' +
-      '.psx-btn:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-2))}' +
+      '@media (hover: hover){.psx-btn:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-2))}}' +
       '.psx-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:1px}' +
       '.psx-btn[data-open="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}' +
       '.psx-dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-base);pointer-events:none}' +
@@ -121,7 +121,7 @@ window.__ModuleLoader__.load({
       '.psx-head{display:flex;align-items:center;justify-content:space-between;gap:8px}' +
       '.psx-title{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary)}' +
       '.psx-iconbtn{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}' +
-      '.psx-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}' +
+      '@media (hover: hover){.psx-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}}' +
       '.psx-muted{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
       '.psx-armed{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px;line-height:18px}' +
       '.psx-armed>b{font-variant-numeric:tabular-nums;font-weight:600}' +
@@ -142,12 +142,15 @@ window.__ModuleLoader__.load({
       '.psx-btn-primary{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 12px;border:0;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff);font:inherit;font-size:12px;line-height:18px;font-weight:500;cursor:pointer}' +
       '.psx-btn-primary:disabled{opacity:.4;cursor:not-allowed}' +
       '.psx-btn-ghost{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}' +
-      '.psx-btn-ghost:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1))}' +
+      '@media (hover: hover){.psx-btn-ghost:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1))}}' +
       '.psx-btn-danger{color:var(--dsw-alias-state-error-primary)}' +
       '.psx-msg{font-size:12px;line-height:17px}' +
       '.psx-msg.err{color:var(--dsw-alias-state-error-primary)}' +
       '.psx-msg.ok{color:var(--dsw-alias-state-success-primary)}' +
-      '@media (prefers-reduced-motion: reduce){.psx-btn,.psx-iconbtn,.psx-btn-ghost,.psx-btn-primary{transition:none}}'
+      '@media (prefers-reduced-motion: reduce){.psx-btn,.psx-iconbtn,.psx-btn-ghost,.psx-btn-primary{transition:none}}' +
+      // Touch layouts: dsh's responsive rules put a 16px floor on text fields
+      // under a coarse pointer (iOS focus zoom) and keep tap targets generous.
+      '@media (pointer: coarse){.psx-card{width:min(360px,calc(100vw - 24px))}.psx-input{height:36px;font-size:16px}.psx-date{width:142px}.psx-time{width:112px}.psx-btn-primary,.psx-btn-ghost{height:36px;padding:0 14px;font-size:14px}.psx-seg>button{height:32px;font-size:13px}.psx-iconbtn{width:28px;height:28px}}'
 
     // ---------------------------------------------------------------- plugin context
     var pluginCtx = null
@@ -299,8 +302,12 @@ window.__ModuleLoader__.load({
       var rect = element.getBoundingClientRect()
       return rect.width > 0 && rect.height > 0
     }
-    function labelledSendButton() {
-      var nodes = document.querySelectorAll('button, [role="button"]')
+    function composerCard() {
+      return document.querySelector('[data-composer-card]')
+    }
+    function labelledSendButton(scope) {
+      var root = scope || document
+      var nodes = root.querySelectorAll('button, [role="button"]')
       var best = null
       var bestScore = -1
       for (var i = 0; i < nodes.length; i += 1) {
@@ -311,13 +318,18 @@ window.__ModuleLoader__.load({
         var name = String(node.getAttribute('aria-label') || node.getAttribute('title') || node.textContent || '')
         if (!/发送|send|submit|提交/i.test(name)) continue
         var rect = node.getBoundingClientRect()
-        // Prefer the candidate closest to the bottom-right corner of the frame.
+        // Prefer the candidate closest to the bottom-right corner of the card.
         var score = rect.bottom + rect.right / 10
         if (score > bestScore) { bestScore = score; best = node }
       }
       return best
     }
     function composerEditor() {
+      var card = composerCard()
+      if (card) {
+        var inside = card.querySelector('[contenteditable="true"]')
+        if (inside && visible(inside)) return inside
+      }
       var nodes = document.querySelectorAll('[contenteditable="true"]')
       var best = null
       var bestTop = -1
@@ -331,7 +343,9 @@ window.__ModuleLoader__.load({
       return best
     }
     function pressSend() {
-      var button = labelledSendButton()
+      var card = composerCard()
+      var button = card ? labelledSendButton(card) : null
+      if (!button) button = labelledSendButton(document)
       if (button) {
         try { button.click(); return true } catch (e) { /* fall through */ }
       }
@@ -519,13 +533,20 @@ window.__ModuleLoader__.load({
 
       var [rect, setRect] = React.useState(null)
       var openPopover = function (event) {
-        var r = event.currentTarget.getBoundingClientRect()
+        var btnRect = event.currentTarget.getBoundingClientRect()
+        // Anchor above the composer CARD, not above the button: the button sits
+        // inside the card, so a button-anchored card would cover the draft text.
+        var card = event.currentTarget.closest ? event.currentTarget.closest('[data-composer-card]') : null
+        var cardRect = card ? card.getBoundingClientRect() : null
+        var anchor = cardRect
+          ? { left: btnRect.left, top: cardRect.top, bottom: cardRect.bottom, width: btnRect.width, height: cardRect.height }
+          : { left: btnRect.left, top: btnRect.top, bottom: btnRect.bottom, width: btnRect.width, height: btnRect.height }
         syncTimer()
         patch({
           open: !state.open,
           sessionId: sessionId,
           draft: draft,
-          anchor: { left: r.left, top: r.top, width: r.width, bottom: r.bottom, height: r.height },
+          anchor: anchor,
         })
       }
 

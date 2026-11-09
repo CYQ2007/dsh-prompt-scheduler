@@ -54,3 +54,23 @@
 |---|---|---|
 | 0.2.1-rc.5 | 通过 | 0.1.x / 0.2.x 均在此外观与行为上验证 |
 | 0.2.2-rc.1 | 通过 | 定时投递链路（0.2.0）、deadline + 按发送语义（0.3.0）都实测过 |
+
+## 源码核对结论（0.2.2-rc.1，fork commit `fcc0ad4`）
+
+以下结论来自源码，而不是反推安装包：
+
+1. **`conversation.input.right` 渲染在 composer 的 `.standardControls` 里**
+   （`packages/client/ui-conversation/src/client/skeleton/InputBar.tsx`），
+   `.standardControls { display:flex; align-items:center; gap:12px; min-width:0 }`；
+   容器宽度 < 560px 时 gap 降到 8px（`@container`）。**slot 的 `label` 只用于导航/标签页，
+   不会投影成工具行文字**——所以按钮旁"多出文字"不是 label 造成的。
+2. **composer 卡片有稳定的 DOM 钩子 `data-composer-card`**（`InputBar.tsx` 的 `cardRef`），
+   编辑框与工具行都在它内部。小卡片改为锚定**整张 composer 卡片的顶部**，避免盖住正在编辑的草稿文字；
+   `pressSend()` 也优先在 `[data-composer-card]` 内找发送按钮与编辑框。
+3. **发送按钮**：`<button class="primary" aria-label={t('input.send')}>`，主键是 `aria-label`；
+   CSS Modules 的类名是哈希的，**不能按类名找**，只能按可访问名称（我们已在做）。
+4. **移动端规则**（`.agents/skills/dsh-responsive-ui/SKILL.md`）：
+   - hover 效果必须包在 `@media (hover: hover)` 里；
+   - `(pointer: coarse)` 下文本输入框有 16px 下限（避免 iOS 聚焦缩放），点按目标不能缩小；
+   - 390 CSS px 是最低验收宽度，不能有意外重叠/裁切/横向滚动；
+   - 辅助性 tooltip 在移动端不强制显示。
