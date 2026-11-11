@@ -477,7 +477,7 @@ window.__ModuleLoader__.load({
             draftEmpty: !String(store.state.draft || '').trim(),
             sendButton: !!labelledSendButton(),
             editor: !!composerEditor(),
-            commands: { registered: commands.registered.slice(), error: commands.error },
+            commands: { enabled: commands.enabled, registered: commands.registered.slice(), error: commands.error },
           }
         }
       } catch (e) { /* non-browser context */ }
@@ -834,15 +834,33 @@ window.__ModuleLoader__.load({
       }).catch(function () { /* host half may be reloading */ })
     }
 
-    // One `commandUi` contribution shows up in both the `/` token menu and the
-    // `+` menu: the icon-only composer button alone is easy to miss.
-    var commands = { registered: [], error: '' }
+    // Client commands are OFF by default: a contribution that throws is only
+    // surfaced when the menu builds its candidates, and that failure leaves the
+    // composer chrome unclickable. Opt in from the Console while this is being
+    // verified:  localStorage.setItem('psx:commands', 'on'); location.reload()
+    var commands = { enabled: false, registered: [], error: '' }
+
+    function commandsEnabled() {
+      try { return window.localStorage.getItem('psx:commands') === 'on' } catch (e) { return false }
+    }
 
     function registerCommands(ctx) {
-      if (!ctx || typeof ctx.inject !== 'function') return
-      ctx.inject(['commandUi'], function (scope) {
+      if (!commandsEnabled() || !ctx || typeof ctx.inject !== 'function') return
+      commands.enabled = true
+      try {
+        ctx.inject(['commandUi'], function (scope) { setupCommands(scope) })
+      } catch (e) {
+        commands.error = 'inject: ' + (e && e.message ? e.message : String(e))
+      }
+    }
+
+    function setupCommands(scope) {
+      try {
         var commandUi = scope.get ? scope.get('commandUi') : null
-        if (!commandUi || typeof commandUi.register !== 'function') return
+        if (!commandUi || typeof commandUi.register !== 'function') {
+          commands.error = 'commandUi unavailable'
+          return
+        }
         scope.effect(function () {
           var disposers = []
           function add(contribution) {
@@ -850,30 +868,36 @@ window.__ModuleLoader__.load({
               disposers.push(commandUi.register(contribution))
               commands.registered.push(contribution.name)
             } catch (e) {
-              // A name collision with a host command throws here; keep the rest.
               commands.error = contribution.name + ': ' + (e && e.message ? e.message : String(e))
               console.warn('[prompt-scheduler] command "' + contribution.name + '" not registered: ' + (e && e.message ? e.message : e))
             }
           }
+          // The host reads row copy and availability on every candidate pass, so
+          // each one answers with a safe value instead of propagating a throw.
+          function text(key) {
+            try { return tr(key) } catch (e) { return '' }
+          }
           add({
             name: 'timer',
-            label: function () { return tr('commandTimer') },
-            description: function () { return tr('commandTimerDesc') },
+            label: function () { return text('commandTimer') },
+            description: function () { return text('commandTimerDesc') },
             available: function () { return true },
-            ui: { kind: 'action', run: function (session) { openFromCommand(session) } },
+            ui: { kind: 'action', run: function (session) { try { openFromCommand(session) } catch (e) { /* never break the menu */ } } },
           })
           add({
             name: 'timer-off',
-            label: function () { return tr('commandTimerOff') },
-            description: function () { return tr('commandTimerOffDesc') },
-            available: function () { return !!store.state.timer },
-            ui: { kind: 'action', run: function (session) { clearFromCommand(session) } },
+            label: function () { return text('commandTimerOff') },
+            description: function () { return text('commandTimerOffDesc') },
+            available: function () { try { return !!store.state.timer } catch (e) { return false } },
+            ui: { kind: 'action', run: function (session) { try { clearFromCommand(session) } catch (e) { /* never break the menu */ } } },
           })
           return function () {
             disposers.forEach(function (dispose) { try { if (typeof dispose === 'function') dispose() } catch (e) { /* already gone */ } })
           }
         }, 'prompt-scheduler: commands')
-      })
+      } catch (e) {
+        commands.error = 'setup: ' + (e && e.message ? e.message : String(e))
+      }
     }
 
     // ---------------------------------------------------------------- apply

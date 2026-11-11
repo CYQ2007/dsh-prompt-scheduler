@@ -7,6 +7,22 @@
 
 暂无。
 
+## [0.4.1] - 2026-11-11
+
+### Fixed
+
+- **命令入口默认关闭**：0.4.0 的 `/timer`、`/timer-off` 注册后，用户反馈 `/` 菜单与 `+` 菜单点了没反应，
+  连输入框工具行的按钮也点不动。dsh 的客户端命令在**构建候选时**才暴露错误
+  （`ui-commands/src/client/service.ts` 的 `candidates()`），一旦其中一条抛错，整个菜单打不开，
+  并把 composer 的交互卡住。所以先把命令入口改成**默认关闭**，恢复主体可用：
+  在 Console 里 `localStorage.setItem('psx:commands', 'on')` 后刷新才会注册。
+- 命令注册、`available`、`label`、`description`、`run` 全部加了 try/catch，任何一条命令出问题都不再
+  连带影响菜单与其它功能。
+
+### Added
+
+- `__psxPromptSchedulerDebug().commands` 增加 `enabled` 字段，能直接看出命令入口开没开。
+
 ## [0.4.0] - 2026-11-09
 
 ### Added
