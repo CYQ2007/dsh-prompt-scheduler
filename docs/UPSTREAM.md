@@ -22,10 +22,13 @@
 `session` 的最小投影是 `{ sessionId }`。**客户端命令与宿主命令同名会 fail loud**，
 所以插件注册时逐条 try/catch，冲突只跳过命令、不影响其它功能。
 
-⚠️ **0.4.1 起命令入口默认关闭**（`localStorage['psx:commands'] === 'on'` 才注册）。原因：
-dsh 只在**构建候选**时（`service.ts` 的 `candidates()`）执行 `available()` 与行文案，并在这里对重名
-`throw`；这条异步路径上的异常会让 `/` 与 `+` 菜单**打不开**，composer 工具行也跟着点不动。
-也就是说"注册成功"不等于"菜单能用"，命令条目必须做到任何回调都不抛错，且出问题时能一键关掉。
+⚠️ **0.4.2 起命令入口默认开启，并已用 Computer Use 在真机逐项验证**。关键事实（都在 0.2.2-rc.1 源码里）：
+`candidates()`（`ui-commands/src/client/service.ts`）先合并宿主目录、再按 `available(session)` 追加客户端命令；
+`sectionRows()`（`presentation.ts`）把「未列在 `SECTION_ROWS` 里的行」**追加到「指令」区末尾**——所以我们的
+`/timer`、`/timer-off` 在空查询的菜单里排最后，需要滚动，直接打 `/t` 立刻命中。
+另外 `available()` 返回 false 时该行直接不出现（`/timer-off` 未定时时正是如此）。
+踩坑记录：菜单打开时会盖住输入框工具行，此时点时钟按钮无反应——曾误判成"命令注册把按钮搞坏了"。
+兜底：`localStorage.setItem('psx:commands','off')` 后刷新可整体关闭命令注册。
 
 最后一条"非契约"依赖：dsh 没有暴露"提交 composer"的 API，插件只能模拟用户操作。
 `client.js` 里的 `pressSend()` 已经做了两级兜底（先点按钮、再在编辑框发 Enter），仍然失败时定时保持

@@ -834,14 +834,15 @@ window.__ModuleLoader__.load({
       }).catch(function () { /* host half may be reloading */ })
     }
 
-    // Client commands are OFF by default: a contribution that throws is only
-    // surfaced when the menu builds its candidates, and that failure leaves the
-    // composer chrome unclickable. Opt in from the Console while this is being
-    // verified:  localStorage.setItem('psx:commands', 'on'); location.reload()
+    // Client commands are ON by default. Verified on dsh 0.2.2-rc.1: the rows land at
+    // the END of the "commands" section of the shared `/` and `+` menu, so in the
+    // empty-query list they sit below the fold and need a scroll; typing `/t…`
+    // reaches them immediately. Kill switch:
+    //   localStorage.setItem('psx:commands', 'off'); location.reload()
     var commands = { enabled: false, registered: [], error: '' }
 
     function commandsEnabled() {
-      try { return window.localStorage.getItem('psx:commands') === 'on' } catch (e) { return false }
+      try { return window.localStorage.getItem('psx:commands') !== 'off' } catch (e) { return true }
     }
 
     function registerCommands(ctx) {
