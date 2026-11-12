@@ -103,3 +103,32 @@ npm run pack:dry
 - GitHub Release 出问题：删除该 Release 与标签即可，`main` 不会被影响。
 - npm 包有严重问题：`npm deprecate dsh-prompt-scheduler@0.1.0 "use 0.1.1"`，然后尽快发修复版。
 - 不要 force-push `main`；回滚用 `git revert` 生成一个新提交。
+
+## 7. 首次发布实战记录（2026-11-12，v0.5.1）
+
+环境：npm 11.11.1 / node 22.20 / 本机 npm 源是华为云镜像。
+
+1. **镜像源陷阱**：`npm config get registry` 是 `mirrors.huaweicloud.com`，直接 `npm publish` 会打到镜像。
+   已在 `package.json` 用 `publishConfig.registry = https://registry.npmjs.org/` 锁死，登录也要带
+   `--registry=https://registry.npmjs.org/`。
+2. **邮箱 OTP 不算 2FA**：账号只开邮箱验证码时 `npm publish` 直接 403
+   （`Two-factor authentication or granular access token with bypass 2fa enabled is required`）。
+   开 **passkey / 安全密钥** 后放行。
+3. **CLI 走浏览器验证**：`npm publish` 会打印
+   `Authenticate your account at: https://www.npmjs.com/auth/cli/<uuid>` → `Press ENTER`，
+   浏览器用 passkey 确认后终端自动继续。不需要在终端敲 OTP。
+4. **占位版 `0.0.0-stage` 不是失败**：新包首次发布时 registry 先建一个
+   `0.0.0-stage` 占位文档（描述写着 *Temporary Holding Version … awaiting a staged release*），
+   正式版随后才出现——实测 **77 秒**（10:35:34 → 10:36:51）。占位版会永久留在 `versions` 列表里，
+   以后看到别当异常。窗口期内 `npm view … version` 会误报 `0.0.0-stage`。
+5. **三方校验**（推荐每次都做）：npm 发布成功邮件的 shasum = 本地 `npm pack` 产物的 sha1 =
+   从 registry 下载的 tarball 的 sha1。复现：
+
+   ```powershell
+   npm pack dsh-prompt-scheduler@0.5.1 --registry=https://registry.npmjs.org/ --pack-destination $env:TEMP
+   Get-FileHash "$env:TEMP\dsh-prompt-scheduler-0.5.1.tgz" -Algorithm SHA1
+   tar -tzf "$env:TEMP\dsh-prompt-scheduler-0.5.1.tgz"   # 应为 14 个文件，无 docs/ 与 test/
+   ```
+
+6. **Staged Packages 页面可能是空的**：本次没有走 `npm stage publish`，所以
+   Account → Staged Packages 显示"没有待审版本"是正常的——别据此判断发布失败，去看 registry。

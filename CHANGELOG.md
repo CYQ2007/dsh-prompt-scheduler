@@ -9,7 +9,8 @@
 
 ## [0.5.1] - 2026-11-12
 
-发布准备（无功能改动）：
+**首次发布到 npm**：`dsh-prompt-scheduler@0.5.1`（2026-11-12 18:36 CST，
+shasum `f52425d787263920baec08f90275fcf8f7fa11b5`）。发布准备（无功能改动）：
 
 - `package.json` 增加 `publishConfig`：`access: "public"` + `registry: "https://registry.npmjs.org/"`。
   后者是必需的——这台机器的 npm 源配的是华为云镜像，不加会把包推到镜像上（必然失败）。
