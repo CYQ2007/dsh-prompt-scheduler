@@ -42,7 +42,8 @@
 
 需要一个已装好 DeepSeek Harness（dsh）的 profile：
 
-- **插件市场 / npm（发布后）**：设置 → 插件管理 → 从市场安装 `dsh-prompt-scheduler`。
+- **npm**：`dsh plugin --profile <profile> add dsh-prompt-scheduler`，然后在插件管理里启用该 bundle。
+- **插件市场**（收录后）：设置 → 插件管理 → 从市场搜索并安装 `dsh-prompt-scheduler`。
 - **本地源码**：`dsh plugin --profile <profile> add <本目录绝对路径>`，然后在插件管理里启用该 bundle。
 
 装好后刷新页面（Ctrl+R）；`client.js` 的改动需要刷新才生效。已在 dsh `0.2.1-rc.5` / `0.2.2-rc.1` 验证。

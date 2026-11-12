@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-scheduler",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Arm a timer on the dsh send button: at the chosen time the plugin presses send for you, so the message that leaves the composer is whatever is in it then.",
   "keywords": [
     "dsh",
@@ -35,11 +35,16 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "node --check index.js && node --check lib/peak.js && node --check lib/time.js && node --check client.js",
+    "check": "node --check index.js && node --check lib/deadline.js && node --check lib/events.js && node --check lib/peak.js && node --check lib/time.js && node --check client.js",
     "check:manifest": "node scripts/check-manifest.mjs",
     "test": "node test/time.test.mjs && node test/peak.test.mjs && node test/host-smoke.mjs",
     "pack:dry": "npm pack --dry-run"
   },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

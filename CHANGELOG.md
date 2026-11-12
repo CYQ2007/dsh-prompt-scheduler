@@ -7,6 +7,15 @@
 
 暂无。
 
+## [0.5.1] - 2026-11-12
+
+发布准备（无功能改动）：
+
+- `package.json` 增加 `publishConfig`：`access: "public"` + `registry: "https://registry.npmjs.org/"`。
+  后者是必需的——这台机器的 npm 源配的是华为云镜像，不加会把包推到镜像上（必然失败）。
+- `npm run check` 补上 `lib/deadline.js`、`lib/events.js` 的语法检查（之前漏了两个文件）。
+- 发布流程与 npm 账号注意事项写进 [docs/RELEASING.md](docs/RELEASING.md)。
+
 ## [0.5.0] - 2026-11-12
 
 ### Added

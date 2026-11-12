@@ -8,6 +8,13 @@
 - npm 账号已登录（`npm whoami` 有输出）。首次发布前确认包名未被占用：
   `npm view dsh-prompt-scheduler version`（404 = 可用）。
 - 本地 git 身份已配置（`git config user.name` / `user.email`）。
+- npm 账号**验证过邮箱**（未验证时 `npm publish` 会 403）：npmjs.com → Account → Email 状态 verified。
+- **2FA 与 token 政策**（2026 年现状，见 npmjs.com 首页横幅）：npm 正在收紧"绕过 2FA 的 token"，
+  账号变更类操作 2026-08 起受限、**直接发布 2027-01 起受限**。当前阶段：
+  - 没开 2FA：`npm login` + `npm publish` 仍可用；
+  - 建议尽快在 Account → Security 打开 **TOTP 2FA**（不要只用通行密钥），发布时输一次验证码；
+  - 长期更稳的是 **Trusted Publishing（GitHub Actions OIDC）**：workflow 加 `id-token: write`，
+    在 npm 包设置里绑定仓库与 workflow，之后发布不需要任何 token。首次发布仍要走 CLI。
 
 ## 1. 准备版本
 
@@ -57,11 +64,27 @@ git push origin v0.2.0
 ## 4. 发布到 npm（首次或后续）
 
 ```powershell
-npm login            # 浏览器授权，只需一次
-npm whoami           # 确认登录
-npm publish --access public
-npm view dsh-prompt-scheduler version    # 回读确认
+# 登录必须显式指定官方源：本机 npm 源是华为云镜像，登录/发布会打到镜像上
+npm login --registry=https://registry.npmjs.org/
+npm whoami --registry=https://registry.npmjs.org/   # 确认登录
+npm publish                                          # publishConfig 已锁定官方源 + public
+npm view dsh-prompt-scheduler version                # 回读确认（应等于 package.json 的 version）
 ```
+
+发布前先看一眼包内容（当前应只有 14 个文件：index.js / lib/×4 / client.js / cordis.patch.yml /
+locale×2 / icon.svg / LICENSE / README×2 / package.json，**不含** test/ 与 docs/）：
+
+```powershell
+npm run pack:dry
+```
+
+发布后确认：
+
+1. `npm view dsh-prompt-scheduler version` 返回新版本号；
+2. <https://www.npmjs.com/package/dsh-prompt-scheduler> 能打开，README 渲染正常；
+3. 装一遍验证（换 profile 或同一台机器先移除 link 安装）：
+   `dsh plugin --profile <profile> add dsh-prompt-scheduler`，刷新页面确认时钟按钮出现、
+   到点自动发送仍工作（用 `send_timer action:"log"` 看 `events.log` 自证）。
 
 注意：
 
