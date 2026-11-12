@@ -424,7 +424,7 @@ async function main() {
   // =========================================================================
   await withNow('2026-11-04T12:00:00Z', async (nowMs) => {
     const tool = state.tool
-    checkEqual('工具 action 枚举', tool.parameters?.properties?.action?.enum, ['status', 'set', 'clear'])
+    checkEqual('工具 action 枚举', tool.parameters?.properties?.action?.enum, ['status', 'set', 'clear', 'log'])
     checkEqual('工具 required', tool.parameters?.required, ['action'])
     check('工具支持 fireAtMs 参数', tool.parameters?.properties?.fireAtMs?.type === 'number')
     checkEqual('工具不再有 prompt/title 参数', [tool.parameters?.properties?.prompt, tool.parameters?.properties?.title], [undefined, undefined])
@@ -511,6 +511,53 @@ async function main() {
   checkEqual('/presets(无覆盖，无账本) source = builtin', plainPresets.body?.source, 'builtin')
   checkEqual('/presets(无覆盖) peakWindowsUtc = builtin', plainPresets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
   plainInstance.disposeAll()
+
+  // =========================================================================
+  // 事件日志：set/clear 落盘、客户端到点回报、/events 与工具 log 能读回
+  // =========================================================================
+  const eventsHome = makeHome('events')
+  const eventsInstance = applyInstance({ home: eventsHome })
+  const eventsHandler = eventsInstance.state.route.handler
+  const eventsFile = path.join(eventsHome, 'storages', 'prompt-scheduler', 'events.log')
+
+  const setForEvents = await callRoute(eventsHandler, '/timer/set', { sessionId: 'sess-ev', when: 'now' })
+  check('events: /timer/set 成功', setForEvents.body?.ok === true, setForEvents.body)
+  check('events.log 已生成', fs.existsSync(eventsFile))
+
+  const reportOk = await callRoute(eventsHandler, '/timer/report', {
+    sessionId: 'sess-ev',
+    outcome: 'sent',
+    fireAtMs: setForEvents.body?.timer?.fireAtMs,
+    latencyMs: 250,
+    method: 'button',
+  })
+  checkEqual('report: sent 被接受', [reportOk.body?.ok, reportOk.body?.recorded], [true, true])
+
+  const reportBad = await callRoute(eventsHandler, '/timer/report', { sessionId: 'sess-ev', outcome: 'wat' })
+  checkEqual('report: 非法 outcome -> invalid_outcome', [reportBad.body?.ok, reportBad.body?.code], [false, 'invalid_outcome'])
+
+  const reportNoSession = await callRoute(eventsHandler, '/timer/report', { outcome: 'sent' })
+  checkEqual('report: 缺 sessionId -> invalid_session', [reportNoSession.body?.ok, reportNoSession.body?.code], [false, 'invalid_session'])
+
+  const clearForEvents = await callRoute(eventsHandler, '/timer/clear', { sessionId: 'sess-ev' })
+  checkEqual('events: /timer/clear 成功', clearForEvents.body?.ok, true)
+
+  const readLog = await callRoute(eventsHandler, '/events', { limit: 20 })
+  const logKinds = (readLog.body?.events ?? []).map((event) => event.kind)
+  check('events: 记录里含 set/clear/report', ['set', 'clear', 'report'].every((kind) => logKinds.includes(kind)), logKinds)
+
+  const reportRow = (readLog.body?.events ?? []).find((event) => event.kind === 'report')
+  checkEqual(
+    'events: report 行字段',
+    [reportRow?.outcome, reportRow?.method, reportRow?.latencyMs, reportRow?.sessionId],
+    ['sent', 'button', 250, 'sess-ev'],
+  )
+  check('events: 只接受标量字段（没有对象漏写）', typeof reportRow?.at === 'string' && typeof reportRow?.ms === 'number')
+
+  const toolLog = await eventsInstance.state.tool.execute({ action: 'log', limit: 10 }, {})
+  check('工具 log: 返回事件数组', Array.isArray(toolLog.events) && toolLog.events.length > 0, toolLog)
+  check('工具 log: 每条都带 kind/ms', (toolLog.events ?? []).every((event) => typeof event.kind === 'string' && typeof event.ms === 'number'))
+  eventsInstance.disposeAll()
 
   // =========================================================================
   // 协议层错误

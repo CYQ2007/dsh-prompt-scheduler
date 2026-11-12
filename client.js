@@ -355,17 +355,17 @@ window.__ModuleLoader__.load({
       var button = card ? labelledSendButton(card) : null
       if (!button) button = labelledSendButton(document)
       if (button) {
-        try { button.click(); return true } catch (e) { /* fall through */ }
+        try { button.click(); return 'button' } catch (e) { /* fall through */ }
       }
       var editor = composerEditor()
       if (editor) {
         try {
           editor.focus()
           editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true }))
-          return true
+          return 'enter'
         } catch (e) { /* fall through */ }
       }
-      return false
+      return ''
     }
 
     // ---------------------------------------------------------------- timer engine
@@ -411,6 +411,24 @@ window.__ModuleLoader__.load({
         patch({ timer: null, rev: store.state.rev + 1 })
       })
     }
+    /**
+     * 到点结局回报：Host 只记一行事件日志，不改 timer.json、不做副作用。
+     * 这是"发没发、为什么没发"的唯一直接证据，所以每个分支都要报。
+     */
+    function reportFire(sessionId, timer, outcome, method, detail) {
+      if (!sessionId) return
+      var payload = { sessionId: sessionId, outcome: outcome }
+      if (timer && typeof timer.fireAtMs === 'number') {
+        payload.fireAtMs = timer.fireAtMs
+        payload.latencyMs = Date.now() - timer.fireAtMs
+      }
+      if (method) payload.method = method
+      if (detail) payload.detail = detail
+      try {
+        callHost('/timer/report', payload).catch(function () { /* host half may be reloading */ })
+      } catch (e) { /* reporting must never break the fire path */ }
+    }
+
     function fireNow(reason) {
       if (engine.firing) return
       var timer = store.state.timer
@@ -421,24 +439,30 @@ window.__ModuleLoader__.load({
       if (overdue > GRACE_MS) {
         // Too late to mean anything: drop the timer instead of sending stale input.
         engine.firing = true
+        reportFire(sessionId, timer, 'skipped-overdue', '', 'overdue ' + Math.round(overdue / 1000) + 's')
         finishClear()
         return
       }
       if (!String(store.state.draft || '').trim()) {
         engine.firing = true
+        reportFire(sessionId, timer, 'skipped-empty', '', 'composer was empty')
         finishClear()
         return
       }
       // Hold the lock across press → clear so a concurrent poll cannot press twice.
       engine.firing = true
       if (!claimFire(sessionId, timer.fireAtMs)) {
+        reportFire(sessionId, timer, 'claimed-elsewhere', '', 'another tab owned the deadline')
         finishClear()
         return
       }
-      if (!pressSend()) {
+      var method = pressSend()
+      if (!method) {
+        reportFire(sessionId, timer, 'press-failed', '', 'send button and Enter fallback both missed')
         engine.firing = false
         return
       }
+      reportFire(sessionId, timer, 'sent', method, '')
       finishClear()
     }
     function syncTimer() {

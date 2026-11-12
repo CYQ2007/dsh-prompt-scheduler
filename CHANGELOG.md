@@ -7,6 +7,24 @@
 
 暂无。
 
+## [0.5.0] - 2026-11-12
+
+### Added
+
+- **事件日志 `events.log`**（`$DSH_HOME/storages/prompt-scheduler/events.log`）：一行一个 JSON，
+  超过 256 KiB 滚成 `events.log.1`。记录 `set` / `set-failed` / `clear` / `report`，
+  让"到点到底发没发、为什么没发"可自证，不用再点界面或反推会话日志。
+- **浏览器端结局回报**：到点后按五种结局之一回报 Host——`sent`（带 `method: button|enter` 与延迟）、
+  `press-failed`、`skipped-empty`、`skipped-overdue`、`claimed-elsewhere`。`pressSend()` 现在返回
+  实际走通的那条路，失败不再只是一个布尔值。
+- 新路由 **`POST /timer/report`**（回报结局）与 **`POST /events`**（读最近事件）。
+- agent 工具 `send_timer` 新增 **`action:"log"`**（`limit` 可选），排查时一条命令读最近事件。
+
+### Changed
+
+- `/timer/set`、`/timer/clear` 会写事件日志（`source: http|tool`）；`set` 额外记录所选时间方式
+  （`when:offpeak` / `when:now` / `fireAtMs` / `at` / `wallclock`）、目标相位和提前量。
+
 ## [0.4.2] - 2026-11-12
 
 ### Changed

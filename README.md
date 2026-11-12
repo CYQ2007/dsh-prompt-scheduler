@@ -92,8 +92,22 @@ Host 只做两件事：算峰谷、存一个截止时间。**它不会发送任�
 | `/timer` | `{sessionId}` | `{ok, timer: null \| {fireAtMs, fireAtLocal, phase, createdAtMs, overdueMs}, nowMs}` |
 | `/timer/set` | `{sessionId, when?: 'offpeak'\|'now', date?, time?, at?, fireAtMs?}` | `{ok, timer}`（覆盖同一会话） |
 | `/timer/clear` | `{sessionId}` | `{ok, cleared: true\|false}` |
+| `/timer/report` | `{sessionId, outcome, fireAtMs?, latencyMs?, method?, detail?}` | `{ok, recorded, outcome}`；`outcome` 只能是 `sent`/`press-failed`/`skipped-empty`/`skipped-overdue`/`claimed-elsewhere` |
+| `/events` | `{limit?, sessionId?}` | `{ok, count, events: [...], filePath}`（读最近事件，最新在最后） |
 
-错误码：`invalid_session` / `invalid_time` / `not_future` / `unknown_subpath`。
+错误码：`invalid_session` / `invalid_time` / `not_future` / `invalid_outcome` / `unknown_subpath`。
+
+### 事件日志（events.log）
+
+到点是否真的发出去了发生在浏览器端，Host 看不到，所以浏览器端会在每个决策点回报一行：
+
+```
+$DSH_HOME/storages/prompt-scheduler/events.log      # 一行一个 JSON，超 256 KiB 滚成 events.log.1
+{"ms":...,"at":"...","kind":"report","sessionId":"...","outcome":"sent","method":"button","latencyMs":180}
+```
+
+`kind` 有 `set` / `set-failed` / `clear` / `report`；排查某次定时直接看这个文件（或 `send_timer action:"log"`），
+**不用去点界面**。
 
 ## agent 工具 `send_timer`
 
@@ -102,20 +116,23 @@ Host 只做两件事：算峰谷、存一个截止时间。**它不会发送任�
 { "action": "set", "date": "2026-11-10", "time": "18:00" }
 { "action": "status" }
 { "action": "clear" }
+{ "action": "log", "limit": 20 }
 ```
 
 - 只登记「到点由浏览器端替你按发送」的时刻，不保存内容、不投递；页面必须开着。
 - `set` 不传 `sessionId` 时用调用它的会话。
+- `log` 读最近的事件（`set`/`clear`/`report`），是排查"发了没、为什么没发"的第一入口。
 - 所有失败返回 `{ok:false, code, message}`，不抛错。
 
 ## 目录结构
 
 ```
-index.js             Host 入口：峰谷路由 + /timer 三个路由 + agent 工具
+index.js             Host 入口：峰谷路由 + /timer 三路由 + /timer/report + /events + agent 工具
 lib/deadline.js      截止时间落盘（$DSH_HOME/storages/prompt-scheduler/timer.json，原子写）
+lib/events.js        事件日志（$DSH_HOME/storages/prompt-scheduler/events.log，单代滚动）
 lib/peak.js          峰谷规则（cost-meter 账本可选 / 内置官方规则）
 lib/time.js          展示时区工具（Intl 墙钟 ↔ 时刻）
-client.js            浏览器端：时钟按钮 + 小窗口 + 到点按发送 + 多标签页协调
+client.js            浏览器端：时钟按钮 + 小窗口 + 到点按发送 + 结局回报 + 多标签页协调
 cordis.patch.yml     插件 bundle patch + 默认 config
 locale/{zh,en}.json  插件管理页标题/描述
 test/                time / peak / host-smoke（固定 Date.now + 独立 $DSH_HOME）

@@ -21,6 +21,7 @@ import {
 } from './lib/peak.js'
 import { formatInZone, instantFromWallClock, normalizeLocalTime } from './lib/time.js'
 import { createTimerStore, defaultTimerPath } from './lib/deadline.js'
+import { createEventLog } from './lib/events.js'
 
 /**
  * 无硬依赖：webServer / tools 都在用到的那一刻按需解析，缺失时优雅降级。
@@ -48,6 +49,8 @@ export function apply(ctx, config) {
   const cfg = normalizeConfig(rawConfig)
   const logger = createLogger()
   const store = createTimerStore({ filePath: defaultTimerPath(), logger })
+  // 事件日志是旁路：写失败只 warn，从不让它影响定时与发送。
+  const events = createEventLog({ logger })
   // 激活时只读盘（没有计时器、没有投递）。
   try {
     store.load()
@@ -55,8 +58,8 @@ export function apply(ctx, config) {
     logger.warn?.('读取 timer.json 失败（继续以空状态运行）', error)
   }
 
-  registerRoute(ctx, cfg, store)
-  registerTool(ctx, cfg, store)
+  registerRoute(ctx, cfg, store, events)
+  registerTool(ctx, cfg, store, events)
 }
 
 function createLogger() {
@@ -75,7 +78,7 @@ function createLogger() {
 // webServer 路由
 // ---------------------------------------------------------------------------
 
-function registerRoute(ctx, cfg, store) {
+function registerRoute(ctx, cfg, store, events) {
   /** @param {any} webScoped 已拿到 webServer 的派生上下文 */
   const onWebServerReady = (webScoped) => {
     const server = webScoped.get('webServer')
@@ -84,7 +87,7 @@ function registerRoute(ctx, cfg, store) {
     const dispose = server.register({
       kind: 'prefix',
       path: ROUTE_PREFIX,
-      handler: (req, res) => handleRoute(req, res, cfg, store),
+      handler: (req, res) => handleRoute(req, res, cfg, store, events),
     })
     return () => safeCall(dispose)
   }
@@ -111,8 +114,9 @@ function registerRoute(ctx, cfg, store) {
  * @param {any} res node ServerResponse
  * @param {{timeZone:string, peakWindows?:Array<{start:number,end:number}>, peakHolidays?:string[]}} cfg
  * @param {ReturnType<typeof createTimerStore>} store
+ * @param {ReturnType<typeof createEventLog>} events
  */
-async function handleRoute(req, res, cfg, store) {
+async function handleRoute(req, res, cfg, store, events) {
   try {
     if (String(req?.method ?? '').toUpperCase() !== 'POST') {
       return sendJson(res, 405, fail('method_not_allowed', '仅支持 POST 请求'))
@@ -144,9 +148,13 @@ async function handleRoute(req, res, cfg, store) {
       case '/timer':
         return sendJson(res, 200, timerRead(body, cfg, store))
       case '/timer/set':
-        return sendJson(res, 200, timerSet(body, cfg, store))
+        return sendJson(res, 200, timerSet(body, cfg, store, events, 'http'))
       case '/timer/clear':
-        return sendJson(res, 200, timerClear(body, store))
+        return sendJson(res, 200, timerClear(body, store, events, 'http'))
+      case '/timer/report':
+        return sendJson(res, 200, timerReport(body, events))
+      case '/events':
+        return sendJson(res, 200, eventsRead(body, events))
       default:
         return sendJson(res, 404, fail('unknown_subpath', `未知子路径：${subPath}`))
     }
@@ -405,27 +413,100 @@ function timerRead(body, cfg, store) {
  * 写该会话的 deadline（直接覆盖，没有「已有一条要 replace」的概念）。
  * 请求：{ sessionId, when?:'offpeak'|'now', date?, time?, at?, fireAtMs? }
  */
-function timerSet(body, cfg, store) {
+function timerSet(body, cfg, store, events, source) {
   const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
   const sessionId = textValue(input.sessionId)
   if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
 
   const nowMs = Date.now()
   const resolved = resolveFireAtMs(input, nowMs, cfg)
-  if (!resolved.ok) return resolved
-  if (!(resolved.fireAtMs > nowMs)) return fail('not_future', '定时时间必须在将来')
+  if (!resolved.ok) {
+    events?.record('set-failed', { sessionId, source, code: resolved.code, message: resolved.message })
+    return resolved
+  }
+  if (!(resolved.fireAtMs > nowMs)) {
+    events?.record('set-failed', { sessionId, source, code: 'not_future', fireAtMs: resolved.fireAtMs })
+    return fail('not_future', '定时时间必须在将来')
+  }
 
   const written = store.writeTimer(sessionId, resolved.fireAtMs)
-  if (!written) return fail('write_failed', '写入 timer 失败')
-  return { ok: true, timer: buildTimerView(sessionId, cfg, store, nowMs) }
+  if (!written) {
+    events?.record('set-failed', { sessionId, source, code: 'write_failed', fireAtMs: resolved.fireAtMs })
+    return fail('write_failed', '写入 timer 失败')
+  }
+  const view = buildTimerView(sessionId, cfg, store, nowMs)
+  events?.record('set', {
+    sessionId,
+    source,
+    fireAtMs: resolved.fireAtMs,
+    by: describeSelector(input),
+    phase: view?.phase,
+    leadSeconds: Math.round((resolved.fireAtMs - nowMs) / 1000),
+  })
+  return { ok: true, timer: view }
 }
 
 /** 清掉该会话的 deadline；没有则 cleared:false。 */
-function timerClear(body, store) {
+function timerClear(body, store, events, source) {
   const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
   const sessionId = textValue(input.sessionId)
   if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
-  return { ok: true, cleared: store.clearTimer(sessionId) }
+  const cleared = store.clearTimer(sessionId)
+  events?.record('clear', { sessionId, source, cleared })
+  return { ok: true, cleared }
+}
+
+/** 记下 set 用的是哪种时间选择方式，方便回看"当初排的是什么"。 */
+function describeSelector(input) {
+  if (Number.isFinite(input?.fireAtMs) || typeof input?.fireAtMs === 'string') return 'fireAtMs'
+  const when = textValue(input?.when)
+  if (when === 'offpeak' || when === 'now') return `when:${when}`
+  if (textValue(input?.at)) return 'at'
+  return 'wallclock'
+}
+
+/** 客户端回报的「到点结局」白名单：只有这些值会被记录。 */
+const REPORT_OUTCOMES = new Set([
+  'sent',
+  'press-failed',
+  'skipped-empty',
+  'skipped-overdue',
+  'claimed-elsewhere',
+])
+
+/**
+ * 浏览器端到点后回报结局（这是"发没发、为什么没发"的唯一直接证据）。
+ * 请求：{ sessionId, outcome, fireAtMs?, latencyMs?, detail?, method? }
+ * 不做副作用、不碰 timer.json —— 只写一行事件日志。
+ */
+function timerReport(body, events) {
+  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+  const sessionId = textValue(input.sessionId)
+  if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
+  const outcome = textValue(input.outcome)
+  if (!REPORT_OUTCOMES.has(outcome)) {
+    return fail('invalid_outcome', `outcome 必须是 ${[...REPORT_OUTCOMES].join(' / ')}，收到：${outcome || '(空)'}`)
+  }
+  const fireAtMs = Number.isFinite(input.fireAtMs) ? input.fireAtMs : undefined
+  const latencyMs = Number.isFinite(input.latencyMs) ? input.latencyMs : undefined
+  const recorded = events?.record('report', {
+    sessionId,
+    outcome,
+    fireAtMs,
+    latencyMs,
+    method: textValue(input.method),
+    detail: textValue(input.detail),
+  })
+  return { ok: true, recorded: recorded !== false, outcome }
+}
+
+/** 读最近的事件（给工具与人工排查用）。请求：{ limit?, sessionId? } */
+function eventsRead(body, events) {
+  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+  const limit = Number.isFinite(input.limit) ? input.limit : 50
+  const sessionId = textValue(input.sessionId)
+  const list = events?.read({ limit, sessionId }) ?? []
+  return { ok: true, count: list.length, events: list, filePath: events?.filePath ?? '' }
 }
 
 /**
@@ -476,11 +557,11 @@ function resolveFireAtMs(input, nowMs, cfg) {
 // agent 工具 send_timer
 // ---------------------------------------------------------------------------
 
-function registerTool(ctx, cfg, store) {
+function registerTool(ctx, cfg, store, events) {
   const onToolsReady = (toolsScoped) => {
     const tools = toolsScoped.get('tools')
     if (!tools || typeof tools.register !== 'function') return undefined
-    const dispose = tools.register(buildToolDefinition(ctx, cfg, store))
+    const dispose = tools.register(buildToolDefinition(ctx, cfg, store, events))
     return () => safeCall(dispose)
   }
 
@@ -503,8 +584,9 @@ function registerTool(ctx, cfg, store) {
  * @param {any} ctx
  * @param {{timeZone:string, peakWindows?:Array<{start:number,end:number}>, peakHolidays?:string[]}} cfg
  * @param {ReturnType<typeof createTimerStore>} store
+ * @param {ReturnType<typeof createEventLog>} events
  */
-function buildToolDefinition(ctx, cfg, store) {
+function buildToolDefinition(ctx, cfg, store, events) {
   return {
     name: TOOL_NAME,
     description:
@@ -515,6 +597,8 @@ function buildToolDefinition(ctx, cfg, store) {
       `时间按展示时区 ${cfg.timeZone} 解释。action=set 可传 when:"offpeak"（自动选下一个谷时）或 when:"now"（约 1 分钟后），` +
       '也可显式传 date+time 或毫秒时间戳 fireAtMs；同一会话再次 set 直接覆盖旧 deadline。' +
       'action=status 返回当前 deadline 与 nowMs；action=clear 清除。' +
+      'action=log 读最近的事件日志（set/clear/report：到点是发出去了、按发送失败、输入框为空还是过期被取消），' +
+      '排查"发了没/为什么没发"先用它，不要靠点界面。' +
       '不传 sessionId 时默认当前会话。所有失败都返回 {ok:false, code, message}，不抛错。',
     parameters: {
       type: 'object',
@@ -522,8 +606,8 @@ function buildToolDefinition(ctx, cfg, store) {
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'set', 'clear'],
-          description: 'status 查看、set 登记/覆盖、clear 清除',
+          enum: ['status', 'set', 'clear', 'log'],
+          description: 'status 查看、set 登记/覆盖、clear 清除、log 读最近事件',
         },
         when: {
           type: 'string',
@@ -534,6 +618,7 @@ function buildToolDefinition(ctx, cfg, store) {
         date: { type: 'string', description: 'set 用：展示时区下的日期 YYYY-MM-DD' },
         time: { type: 'string', description: 'set 用：展示时区下的时间 HH:MM 或 HH:MM:SS' },
         fireAtMs: { type: 'number', description: 'set 用：直接指定毫秒时间戳（必须 > now）' },
+        limit: { type: 'number', description: 'log 用：最多返回多少条事件（默认 50，上限 200）' },
         sessionId: {
           type: 'string',
           description: '可选：目标会话 id，缺省用当前会话',
@@ -547,7 +632,7 @@ function buildToolDefinition(ctx, cfg, store) {
     },
     async execute(args, exec) {
       try {
-        return runTool(args, exec, cfg, store)
+        return runTool(args, exec, cfg, store, events)
       } catch (error) {
         // 工具不允许把异常抛回模型。
         return fail('tool_failed', errorMessage(error))
@@ -556,7 +641,7 @@ function buildToolDefinition(ctx, cfg, store) {
   }
 }
 
-function runTool(args, exec, cfg, store) {
+function runTool(args, exec, cfg, store, events) {
   const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
   const action = textValue(input.action)
   const execSessionId = readExecSessionId(exec)
@@ -568,15 +653,22 @@ function runTool(args, exec, cfg, store) {
     return { ok: true, timer: buildTimerView(sessionId, cfg, store, nowMs), nowMs }
   }
   if (action === 'set') {
-    return timerSet({ ...input, sessionId }, cfg, store)
+    return timerSet({ ...input, sessionId }, cfg, store, events, 'tool')
   }
   if (action === 'clear') {
     if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
-    return { ok: true, cleared: store.clearTimer(sessionId) }
+    const cleared = store.clearTimer(sessionId)
+    events?.record('clear', { sessionId, source: 'tool', cleared })
+    return { ok: true, cleared }
+  }
+  if (action === 'log') {
+    // 不传 sessionId 时看该会话；显式传空串则看全部会话。
+    const scoped = textValue(input.sessionId)
+    return eventsRead({ limit: input.limit, sessionId: scoped || sessionId }, events)
   }
   return fail(
     'invalid_action',
-    `action 必须是 status / set / clear，收到：${action || '(空)'}`,
+    `action 必须是 status / set / clear / log，收到：${action || '(空)'}`,
   )
 }
 

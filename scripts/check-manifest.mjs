@@ -56,6 +56,7 @@ const requiredFiles = [
   'lib/peak.js',
   'lib/time.js',
   'lib/deadline.js',
+  'lib/events.js',
   'locale/zh.json',
   'locale/en.json',
   'README.md',
