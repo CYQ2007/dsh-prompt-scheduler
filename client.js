@@ -369,7 +369,24 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------- timer engine
-    var engine = { timeout: null, interval: null, firing: false, sessionId: null }
+    var engine = { timeout: null, interval: null, firing: false, sessionId: null, firingWatch: null }
+
+    /**
+     * 火控锁的唯一写入口：开锁时挂一个看门狗。
+     * 到点按发送这条路上有几次网络往返，任何一次异常没收敛都会让 firing 永远为 true，
+     * 之后到这里就被 `if (engine.firing) return` 挡掉——表现是"定时还在、但永远不再发"。
+     */
+    function holdFiring(on) {
+      if (engine.firingWatch !== null) { clearTimeout(engine.firingWatch); engine.firingWatch = null }
+      engine.firing = !!on
+      if (on) {
+        engine.firingWatch = setTimeout(function () {
+          engine.firingWatch = null
+          engine.firing = false
+          try { syncTimer() } catch (e) { /* 下一轮轮询会再试 */ }
+        }, 15000)
+      }
+    }
 
     function clearEngineTimer() {
       if (engine.timeout !== null) { clearTimeout(engine.timeout); engine.timeout = null }
@@ -406,10 +423,17 @@ window.__ModuleLoader__.load({
 
     function finishClear() {
       var sessionId = store.state.sessionId
-      callHost('/timer/clear', { sessionId: sessionId }).catch(function () {}).then(function () {
-        engine.firing = false
-        patch({ timer: null, rev: store.state.rev + 1 })
-      })
+      // 成功/失败都要解锁并收起卡片：定时已经没了，卡片继续停在"打开"状态只会让下一次
+      // 点击变成"先关掉一个看不见的卡片"，看起来就像按钮失灵。
+      var done = function () {
+        holdFiring(false)
+        patch({ timer: null, open: false, rev: store.state.rev + 1 })
+      }
+      try {
+        callHost('/timer/clear', { sessionId: sessionId }).then(done, done)
+      } catch (e) {
+        done()
+      }
     }
     /**
      * 到点结局回报：Host 只记一行事件日志，不改 timer.json、不做副作用。
@@ -438,19 +462,19 @@ window.__ModuleLoader__.load({
       if (reason !== 'timer' && overdue <= -1000) return
       if (overdue > GRACE_MS) {
         // Too late to mean anything: drop the timer instead of sending stale input.
-        engine.firing = true
+        holdFiring(true)
         reportFire(sessionId, timer, 'skipped-overdue', '', 'overdue ' + Math.round(overdue / 1000) + 's')
         finishClear()
         return
       }
       if (!String(store.state.draft || '').trim()) {
-        engine.firing = true
+        holdFiring(true)
         reportFire(sessionId, timer, 'skipped-empty', '', 'composer was empty')
         finishClear()
         return
       }
       // Hold the lock across press → clear so a concurrent poll cannot press twice.
-      engine.firing = true
+      holdFiring(true)
       if (!claimFire(sessionId, timer.fireAtMs)) {
         reportFire(sessionId, timer, 'claimed-elsewhere', '', 'another tab owned the deadline')
         finishClear()
@@ -459,7 +483,7 @@ window.__ModuleLoader__.load({
       var method = pressSend()
       if (!method) {
         reportFire(sessionId, timer, 'press-failed', '', 'send button and Enter fallback both missed')
-        engine.firing = false
+        holdFiring(false)
         return
       }
       reportFire(sessionId, timer, 'sent', method, '')
@@ -483,7 +507,16 @@ window.__ModuleLoader__.load({
           if (document.hidden) return
           syncTimer()
         }, POLL_MS)
-        function onVisible() { if (!document.hidden) syncTimer() }
+        function onVisible() {
+          if (document.hidden) return
+          // Self-heal: state says open but no card is mounted (a render threw, or the
+          // host remounted the overlay). Clear it so the next click opens instead of
+          // closing something invisible.
+          try {
+            if (store.state.open && !document.querySelector('.psx-pop')) patch({ open: false })
+          } catch (e) { /* no document */ }
+          syncTimer()
+        }
         document.addEventListener('visibilitychange', onVisible)
         window.addEventListener('focus', onVisible)
         return function () {
@@ -502,6 +535,11 @@ window.__ModuleLoader__.load({
             sendButton: !!labelledSendButton(),
             editor: !!composerEditor(),
             commands: { enabled: commands.enabled, registered: commands.registered.slice(), error: commands.error },
+            // 排查"点了没反应"用：open 说有卡片、overlayInDom 说实际有没有渲染出来。
+            firing: engine.firing,
+            open: !!store.state.open,
+            overlayInDom: !!document.querySelector('.psx-pop'),
+            anchor: store.state.anchor,
           }
         }
       } catch (e) { /* non-browser context */ }
@@ -566,20 +604,32 @@ window.__ModuleLoader__.load({
 
       var [rect, setRect] = React.useState(null)
       var openPopover = function (event) {
-        var btnRect = event.currentTarget.getBoundingClientRect()
-        // Anchor above the composer CARD, not above the button: the button sits
-        // inside the card, so a button-anchored card would cover the draft text.
-        var card = event.currentTarget.closest ? event.currentTarget.closest('[data-composer-card]') : null
-        var cardRect = card ? card.getBoundingClientRect() : null
-        var anchor = cardRect
-          ? { left: btnRect.left, top: cardRect.top, bottom: cardRect.bottom, width: btnRect.width, height: cardRect.height }
-          : { left: btnRect.left, top: btnRect.top, bottom: btnRect.bottom, width: btnRect.width, height: btnRect.height }
+        // 状态说"已打开"但 DOM 里没有卡片（渲染抛错 / 宿主重挂过 overlay）时，先当作已关闭：
+        // 否则第一次点击只是"关掉一个看不见的卡片"，看起来就是按钮失灵、要点两次。
+        var rendered = false
+        try { rendered = !!document.querySelector('.psx-pop') } catch (e) { rendered = false }
+        var isOpen = !!state.open && rendered
+        var anchor = null
+        try {
+          var btnRect = event.currentTarget.getBoundingClientRect()
+          // Anchor above the composer CARD, not above the button: the button sits
+          // inside the card, so a button-anchored card would cover the draft text.
+          var card = event.currentTarget.closest ? event.currentTarget.closest('[data-composer-card]') : null
+          var cardRect = card ? card.getBoundingClientRect() : null
+          anchor = cardRect
+            ? { left: btnRect.left, top: cardRect.top, bottom: cardRect.bottom, width: btnRect.width, height: cardRect.height }
+            : { left: btnRect.left, top: btnRect.top, bottom: btnRect.bottom, width: btnRect.width, height: btnRect.height }
+        } catch (e) {
+          anchor = null
+        }
         syncTimer()
         patch({
-          open: !state.open,
+          open: !isOpen,
           sessionId: sessionId,
           draft: draft,
-          anchor: anchor,
+          // 万一取不到矩形也绝不能给 null：null 会让卡片停在视口外（left/top = -9999），
+          // 表现为"点了没反应"。
+          anchor: anchor || composerAnchorRect(),
         })
       }
 
@@ -603,7 +653,9 @@ window.__ModuleLoader__.load({
       var state = useStore()
       var t = useT()
       if (!state.open) return null
-      return h(PopoverPosition, { anchor: state.anchor },
+      // 锚点缺失时给一个兜底位置，卡片宁可位置不完美，也不能渲染到视口外。
+      var anchor = state.anchor || composerAnchorRect()
+      return h(PopoverPosition, { anchor: anchor },
         h('div', { className: 'psx-card', role: 'dialog', 'aria-modal': 'false', 'aria-label': t('title') }, h(ScheduleCard))
       )
     }
