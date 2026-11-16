@@ -604,11 +604,18 @@ window.__ModuleLoader__.load({
 
       var [rect, setRect] = React.useState(null)
       var openPopover = function (event) {
-        // 状态说"已打开"但 DOM 里没有卡片（渲染抛错 / 宿主重挂过 overlay）时，先当作已关闭：
-        // 否则第一次点击只是"关掉一个看不见的卡片"，看起来就是按钮失灵、要点两次。
+        // 每点必打一行：排查"点不动"时，有这行 = 我们收到了点击（问题在渲染/定位），
+        // 没有这行 = 点击根本没到按钮（宿主把工具行禁用了）。别删，成本只有一行 console.
         var rendered = false
         try { rendered = !!document.querySelector('.psx-pop') } catch (e) { rendered = false }
-        var isOpen = !!state.open && rendered
+        try {
+          console.info('[prompt-scheduler] button click', {
+            open: !!store.state.open,
+            rendered: rendered,
+            timer: store.state.timer ? store.state.timer.fireAtMs : null,
+            firing: engine.firing,
+          })
+        } catch (e) { /* no console */ }
         var anchor = null
         try {
           var btnRect = event.currentTarget.getBoundingClientRect()
@@ -623,12 +630,13 @@ window.__ModuleLoader__.load({
           anchor = null
         }
         syncTimer()
+        // 只开不关：关闭靠 Esc / 点外部 / 卡片右上角 ×。
+        // 开关式遇到"状态说开着但没渲染"就会吃掉一次点击，看起来像按钮失灵。
         patch({
-          open: !isOpen,
+          open: true,
           sessionId: sessionId,
           draft: draft,
-          // 万一取不到矩形也绝不能给 null：null 会让卡片停在视口外（left/top = -9999），
-          // 表现为"点了没反应"。
+          // 万一取不到矩形也绝不能给 null：null 会让卡片停在视口外（left/top = -9999）。
           anchor: anchor || composerAnchorRect(),
         })
       }
