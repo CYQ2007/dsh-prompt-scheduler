@@ -453,6 +453,28 @@ window.__ModuleLoader__.load({
       } catch (e) { /* reporting must never break the fire path */ }
     }
 
+    /**
+     * 用户抢在定时之前自己把消息发了：立刻作废这条定时。
+     * 不这么做的话，到点它会去按发送，把**那时候输入框里的内容**（可能是刚打了一半的字）发出去，
+     * 而用户显然已经用行动表示"我不等了"。
+     */
+    function cancelForManualSend() {
+      var sessionId = store.state.sessionId
+      var timer = store.state.timer
+      if (!sessionId || !timer) return
+      try {
+        console.info('[prompt-scheduler] manual send detected, timer cancelled', {
+          fireAtMs: timer.fireAtMs,
+          earlyByMs: timer.fireAtMs - Date.now(),
+        })
+      } catch (e) { /* no console */ }
+      try {
+        callHost('/timer/clear', { sessionId: sessionId, reason: 'manual-send' }).catch(function () { /* host half may be reloading */ })
+      } catch (e) { /* clearing is best effort */ }
+      clearEngineTimer()
+      patch({ timer: null, open: false, rev: store.state.rev + 1 })
+    }
+
     function fireNow(reason) {
       if (engine.firing) return
       var timer = store.state.timer
@@ -489,8 +511,7 @@ window.__ModuleLoader__.load({
       reportFire(sessionId, timer, 'sent', method, '')
       finishClear()
     }
-    function syncTimer() {
-      var sessionId = store.state.sessionId
+    function syncTimer() {      var sessionId = store.state.sessionId
       if (!sessionId) return
       engine.sessionId = sessionId
       callHost('/timer', { sessionId: sessionId }).then(function (data) {
@@ -583,11 +604,15 @@ window.__ModuleLoader__.load({
       var sessionId = props && props.sessionId ? props.sessionId : null
       var btnRef = React.useRef(null)
       var draft = ''
+      var phase = ''
       try {
         if (props && typeof props.useInput === 'function') {
           draft = props.useInput(function (input) { return (input && input.draft) || '' }) || ''
+          // dsh 的 composer 状态机：'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'。
+          // 'sending' 出现 = 用户（或我们的 pressSend）真的发出了一条消息。
+          phase = props.useInput(function (input) { return (input && input.phase) || '' }) || ''
         }
-      } catch (e) { draft = '' }
+      } catch (e) { draft = ''; phase = '' }
 
       React.useEffect(function () {
         if (sessionId && store.state.sessionId !== sessionId) {
@@ -601,6 +626,19 @@ window.__ModuleLoader__.load({
         // A draft that becomes non-empty can complete an overdue press.
         if (store.state.timer && String(draft || '').trim()) fireNow('draft')
       }, [draft])
+
+      // 用户自己提前把消息发了 → 定时立刻作废。
+      // 否则到点会去按发送，把**那时候输入框里的内容**（可能是刚打了一半的字）发出去。
+      // 只在"进入 sending 的那一刻"触发：我们的 pressSend 走这条路时 engine.firing 已经是 true，会跳过。
+      var prevPhase = React.useRef(phase)
+      React.useEffect(function () {
+        var previous = prevPhase.current
+        prevPhase.current = phase
+        if (phase !== 'sending' || previous === 'sending') return
+        if (engine.firing) return
+        if (!store.state.timer || !store.state.sessionId) return
+        cancelForManualSend()
+      }, [phase])
 
       var [rect, setRect] = React.useState(null)
       var openPopover = function (event) {

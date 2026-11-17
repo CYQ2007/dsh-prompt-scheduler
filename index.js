@@ -446,14 +446,18 @@ function timerSet(body, cfg, store, events, source) {
   return { ok: true, timer: view }
 }
 
-/** 清掉该会话的 deadline；没有则 cleared:false。 */
+/**
+ * 清掉该会话的 deadline；没有则 cleared:false。
+ * 请求可带 reason（如 'manual-send'：用户提前自己发了，定时作废），只进事件日志，不影响行为。
+ */
 function timerClear(body, store, events, source) {
   const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {}
   const sessionId = textValue(input.sessionId)
   if (!sessionId) return fail('invalid_session', 'sessionId 必须是非空字符串')
+  const reason = textValue(input.reason)
   const cleared = store.clearTimer(sessionId)
-  events?.record('clear', { sessionId, source, cleared })
-  return { ok: true, cleared }
+  events?.record('clear', { sessionId, source, cleared, reason })
+  return { ok: true, cleared, ...(reason ? { reason } : {}) }
 }
 
 /** 记下 set 用的是哪种时间选择方式，方便回看"当初排的是什么"。 */

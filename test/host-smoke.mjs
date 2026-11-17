@@ -542,6 +542,20 @@ async function main() {
   const clearForEvents = await callRoute(eventsHandler, '/timer/clear', { sessionId: 'sess-ev' })
   checkEqual('events: /timer/clear 成功', clearForEvents.body?.ok, true)
 
+  // 手动提前发送 -> 客户端带 reason 清除，事件日志要能看出原因
+  await callRoute(eventsHandler, '/timer/set', { sessionId: 'sess-manual', when: 'now' })
+  const manualClear = await callRoute(eventsHandler, '/timer/clear', { sessionId: 'sess-manual', reason: 'manual-send' })
+  checkEqual(
+    'events: 手动发送清除返回 reason',
+    [manualClear.body?.ok, manualClear.body?.cleared, manualClear.body?.reason],
+    [true, true, 'manual-send'],
+  )
+  const logAfterManual = await callRoute(eventsHandler, '/events', { limit: 30 })
+  const manualRow = (logAfterManual.body?.events ?? [])
+    .filter((event) => event.kind === 'clear' && event.sessionId === 'sess-manual')
+    .pop()
+  checkEqual('events: clear 行带 reason', manualRow?.reason, 'manual-send')
+
   const readLog = await callRoute(eventsHandler, '/events', { limit: 20 })
   const logKinds = (readLog.body?.events ?? []).map((event) => event.kind)
   check('events: 记录里含 set/clear/report', ['set', 'clear', 'report'].every((kind) => logKinds.includes(kind)), logKinds)
