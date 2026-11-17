@@ -1,0 +1,48 @@
+/**
+ * client.js 静态检查：抓「把元素当下传」这类只有运行时才炸的写法。
+ *
+ * 背景：`ClockIcon(size)` 是普通函数，直接返回元素。写成 `h(ClockIcon(14))`
+ * 等于把**元素对象**当 React 元素类型传进去，运行时报 minified React #130，
+ * 而 dsh 会把整个槽位条目判为 "slot entry crashed" 并永久摘掉——表现为按钮点了没反应。
+ * 这类错误 `node --check` 和单元测试都发现不了，所以单列一条规则。
+ *
+ * 同时校验几个运行时必需符号还在（防止重构时误删）。
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const file = path.join(root, 'client.js')
+
+let failed = 0
+const fail = (message) => {
+  failed += 1
+  console.error(`[check-client] ${message}`)
+}
+
+const text = fs.readFileSync(file, 'utf8')
+const lines = text.split('\n')
+
+// 1) h(<Component>(...)) —— 把元素对象当元素类型（React #130）
+lines.forEach((line, index) => {
+  const code = line.replace(/\/\/.*$/, '')
+  if (/\bh\(\s*[A-Z][A-Za-z0-9_]*\s*\(/.test(code)) {
+    fail(
+      `client.js:${index + 1} 的 h(<Xxx>(...)) 把元素当成了元素类型，运行时会报 React #130；` +
+        '应直接传 Xxx(...) 的返回值',
+    )
+  }
+})
+
+// 2) 运行时必需符号
+for (const needle of ['holdFiring', 'overlayInDom', 'pressSend', 'callHost', 'reportFire']) {
+  if (!text.includes(needle)) fail(`client.js 里缺少必需符号 "${needle}"`)
+}
+
+if (failed > 0) {
+  process.exitCode = 1
+} else {
+  console.log('[check-client] ok')
+}

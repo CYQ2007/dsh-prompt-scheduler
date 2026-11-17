@@ -790,7 +790,11 @@ window.__ModuleLoader__.load({
       var armedLine = timer && !editing
         ? h('div', null,
             h('div', { className: 'psx-armed' },
-              h(ClockIcon(14)),
+              // ClockIcon is a plain function that RETURNS an element: pass the result
+              // itself. Wrapping it again (h(ClockIcon(14))) hands React an object as
+              // the element type -> minified React error #130, which dsh reports as
+              // "slot entry crashed in 'shell.overlay'" and drops for good.
+              ClockIcon(14),
               h('span', null, t('armedAt').split('{time}')[0]),
               h('b', null, clockOf(timer.fireAtMs)),
               h('span', null, t('armedAt').split('{time}')[1] || '')
@@ -857,7 +861,7 @@ window.__ModuleLoader__.load({
       return h('div', { ref: cardRef },
         h('div', { className: 'psx-head' },
           h('span', { className: 'psx-title' }, t('title')),
-          h('button', { type: 'button', className: 'psx-iconbtn', 'aria-label': t('close'), title: t('close'), onClick: closePopover }, h(CloseIcon))
+          h('button', { type: 'button', className: 'psx-iconbtn', 'aria-label': t('close'), title: t('close'), onClick: closePopover }, CloseIcon())
         ),
         armedLine,
         armedLine ? null : h('p', { className: 'psx-muted', style: { margin: 0 } }, t('hint')),
