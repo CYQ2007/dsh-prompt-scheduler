@@ -132,3 +132,15 @@ npm run pack:dry
 
 6. **Staged Packages 页面可能是空的**：本次没有走 `npm stage publish`，所以
    Account → Staged Packages 显示"没有待审版本"是正常的——别据此判断发布失败，去看 registry。
+7. **token 会失效（★ 最容易误判）**：开/改 2FA 之后，之前 `npm login` 拿到的 token 立即作废
+   （`npm whoami` → `401`），此时 `npm publish` 报的是
+   `404 Not Found - PUT https://registry.npmjs.org/dsh-prompt-scheduler`——**看着像包名问题，其实是没登录**。
+   每次发布前先确认：
+   ```powershell
+   npm whoami --registry=https://registry.npmjs.org/     # 401 就重新 npm login
+   ```
+   发布本身还会再要一次 2FA：打印 `Authenticate your account at: https://www.npmjs.com/auth/cli/<uuid>`
+   → 回车开浏览器 → 用密钥确认 → 终端继续。
+8. **传播延迟不固定**：0.5.1 是 77 秒，0.5.2 花了约 10 分钟。`dist-tags` 先到、tarball 后到，
+   中途 `npm pack` / 安装会 404。判断"到底发出去没有"要看 `GET /dsh-prompt-scheduler/<version>`
+   和 tarball 能否下载，别只看插件管理器的"检查更新"。
