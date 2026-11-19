@@ -85,6 +85,47 @@ for (const file of ['docs/ui-reference.md', 'CONTRACT.md']) {
   }
 }
 
+// Detail page: each locale may declare meta.detail; the document must exist,
+// must be exactly one image line (Host requirement), and the image plus every
+// declared document must be inside files[] or npm would drop them.
+const detailDocuments = []
+for (const locale of ['locale/zh.json', 'locale/en.json']) {
+  const dictionary = readJson(locale)
+  const detail = dictionary?.meta?.detail
+  if (detail === undefined) continue
+  if (typeof detail !== 'string' || !/^docs\/.+\.md$/.test(detail)) {
+    fail(`${locale} meta.detail must be a docs/*.md path`)
+    continue
+  }
+  detailDocuments.push(detail)
+  if (!existsSync(join(root, detail))) {
+    fail(`${locale} meta.detail points at a missing file: ${detail}`)
+    continue
+  }
+  const lines = readFileSync(join(root, detail), 'utf8').split('\n').filter((line) => line.trim() !== '')
+  const images = lines.filter((line) => /^!\[[^\]]+\]\([^)]+\)$/.test(line.trim()))
+  if (lines.length !== 1 || images.length !== 1) {
+    fail(`${detail} must contain exactly one image line and nothing else`)
+    continue
+  }
+  const image = /^!\[[^\]]+\]\(([^)]+)\)$/.exec(images[0].trim())[1]
+  if (!existsSync(join(root, dirname(detail), image))) {
+    fail(`${detail} references a missing image: ${image}`)
+  }
+  const shipped = pkg?.files ?? []
+  for (const entry of [detail, join(dirname(detail), image).replaceAll('\\', '/')]) {
+    if (!shipped.includes(entry) && !shipped.some((item) => entry.startsWith(`${item}/`))) {
+      fail(`${entry} is not covered by package.json files[] — the detail page would ship empty`)
+    }
+  }
+}
+
+// Shipping a whole docs/ directory would publish the internal notes (PLAN,
+// DECISIONS, PROGRESS, RELEASING, ui-reference). Require the explicit whitelist.
+if ((pkg?.files ?? []).includes('docs')) {
+  fail('files[] must list the detail page files individually, not the whole "docs" directory')
+}
+
 if (failures.length > 0) {
   console.error('[check-manifest] FAILED:')
   for (const message of failures) console.error(`  - ${message}`)

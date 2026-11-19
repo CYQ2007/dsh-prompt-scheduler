@@ -7,6 +7,21 @@
 
 暂无。
 
+## [0.5.7] - 2026-11-19
+
+### Changed
+
+- **插件详情页 + 市场就绪的元数据**：`locale/{zh,en}.json` 的标题与描述改成与真实行为一致的措辞
+  （原标题"定时提示词"、描述"写好提示词…自动发送"描述的是早期语义；实际行为是**给发送按钮定时**，
+  发的是那一刻输入框里的内容）。新增 `meta.detail` → `docs/DETAIL.zh.md` / `docs/DETAIL.md`，
+  各含一行 `docs/preview.svg` 示意图。
+- `README.md` / `README.en.md` 重写：先说清"做什么 / 不做什么"，边界（空输入、过期、提前手动发送、
+  页面必须开着、多标签页）列成表，内部接口与自检挪到开发者小节。
+- `package.json` 的 `files` 改为**精确列出**详情页的三个文件，而不是整个 `docs` 目录——否则
+  PLAN / DECISIONS / PROGRESS / RELEASING / ui-reference 这些内部文档会跟着包一起公开。
+- `scripts/check-manifest.mjs` 增加详情页校验：`meta.detail` 指向的文档必须存在、**恰好一行图**、
+  图和文档都在 `files[]` 覆盖范围内；并禁止 `files` 出现整个 `docs` 目录。
+
 ## [0.5.6] - 2026-11-19
 
 ### Changed

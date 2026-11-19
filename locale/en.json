@@ -1,6 +1,7 @@
 {
   "meta": {
-    "title": "Scheduled Prompts",
-    "description": "Write a prompt now and send it later — at the off-peak API window or any time you choose — to cut model cost."
+    "title": "Timed send",
+    "description": "Arms a timer on the composer's send button: at the chosen time this plugin presses send, so whatever is in the box then goes out (it never stores or previews your text). Reach it from the clock beside send, or type /timer.",
+    "detail": "docs/DETAIL.md"
   }
 }
