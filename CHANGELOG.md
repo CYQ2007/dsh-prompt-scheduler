@@ -7,6 +7,18 @@
 
 暂无。
 
+## [0.5.6] - 2026-11-19
+
+### Changed
+
+- **跟随 dsh 0.2.2-rc.5**：`dsh.compatibility.dshReleases` 补齐 `0.2.2-rc.2` / `rc.3` / `rc.4` / `rc.5`。
+  依据（都不是猜的）：
+  - 这四个版本的 `dsh-client-ui-conversation` 客户端 bundle 与 rc.3 **逐字节一致**
+    （sha256 `3D166EAB312749BF8C528DD7…`），`dsh-client-ui-commands` 的 `contract.d.ts` 也一致（`2D911982F03AA334`）；
+  - composer 的 `phase` 五个取值（含我们依赖的 `'sending'`）未变；
+  - `data-composer-card`、槽位 `conversation.input.right` 仍存在；
+  - 在真机 **0.2.2-rc.5** 上跑 `send_timer action:"log"` 正常返回事件，说明 Host 半边在 rc.5 上工作正常。
+
 ## [0.5.5] - 2026-11-17
 
 ### Added
