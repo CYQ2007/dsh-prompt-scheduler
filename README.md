@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/dsh-prompt-scheduler?label=npm)](https://www.npmjs.com/package/dsh-prompt-scheduler)
 
-**给输入框的发送按钮装一个定时器**：到点由插件替你按下发送，发出去的是**那一刻输入框里的内容**。
+**给输入框的发送按钮旁加一个定时**：到点由插件替你按下发送，发出去的是**那一刻输入框里的内容**。
 
 English: [README.en.md](README.en.md)
 
@@ -13,7 +13,7 @@ English: [README.en.md](README.en.md)
 ## 它做什么
 
 - **定时的是"按发送"这个动作**，不是一条消息快照。到点前你随时可以改内容、改段落、整段删掉重写。
-- 两个模式：**谷时**（自动选下一个 DeepSeek 谷价时段）和**自定义**（任意日期时间）。
+- 两个模式：**谷时**（自动选下一个 DeepSeek API 谷价时段）和**自定义**（任意日期时间）。
 - 到点后就是一次**普通发送**：消息进入会话、正常开始一轮对话，没有额外外壳、不走提醒/自动化任务。
 - 到点前如果你自己把消息发了，定时**自动作废**（否则它会把那时输入框里的字发出去）。
 
@@ -25,23 +25,85 @@ English: [README.en.md](README.en.md)
 
 ## 安装
 
-需要一个装好 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）的 profile：
+前置条件只有一条：**已经装好 DeepSeek Harness（dsh）并能正常打开它的界面**。
+不需要额外装 Node，也不需要管理员权限。
+
+### 先搞清一件事：命令在哪里运行
+
+本文档里的 `powershell` 代码块，都在 **Windows 的终端**里运行，**不是在 dsh 的聊天框里**：
+
+- 按 `Win + X` → 选「终端」或「Windows PowerShell」；
+- 一次粘一行、回车执行；
+- 如果提示 `dsh : 无法将"dsh"项识别为...`，说明这台机器没有 `dsh` 命令行——直接用**方式一**（界面安装），效果一样。
+
+### 方式一：在 dsh 界面里装（推荐，不用敲命令）
+
+1. 打开 dsh，点左侧 **插件**；
+2. 右上角 **添加插件**；
+3. 输入框里填包名：
+
+   ```
+   dsh-prompt-scheduler
+   ```
+
+4. 右下角「安装源」保持默认（中国大陆镜像源）；如果刚发了新版本而这里说"已是最新"，把它切到**官方源**再点一次；
+5. 点 **安装**，等它跑完；
+6. **完全退出 dsh 再打开**（Host 半边只在启动时注册路由）；
+7. 回到 **插件** → 找到「定时按发送」→ 确认状态是**运行中**。
+
+同一个对话框还能装另外两种来源（适合开发者）：
+
+| 来源 | 填什么 | 装到的是 |
+|---|---|---|
+| 本地目录 | `D:\DeepSeek Harness\prompt-scheduler` | **你本地这份**，改代码后重启 dsh 即生效 |
+| GitHub 仓库 | `https://github.com/CYQ2007/dsh-prompt-scheduler` | **远端仓库最新提交**；本地改了没 push 时别用这条 |
+
+### 方式二：命令行
+
+先确认这台机器有 `dsh` 命令（桌面版通常已经带在 PATH 里）：
 
 ```powershell
-dsh plugin --profile <profile> add dsh-prompt-scheduler
+dsh --version
 ```
 
-装好后**重启 dsh**（Host 侧注册路由），并在插件管理里确认该 bundle 处于启用状态。
+有版本号才继续。`desktop` 是桌面版默认的 profile 名，不确定就按 `dsh plugin --help` 的提示取：
+
+```powershell
+# 装最新版
+dsh plugin --profile desktop add dsh-prompt-scheduler
+
+# 钉死某个版本（发布记录见 CHANGELOG.md）
+dsh plugin --profile desktop add dsh-prompt-scheduler@0.5.7
+
+# 装本地源码（开发/调试用）
+dsh plugin --profile desktop add link:"D:\DeepSeek Harness\prompt-scheduler"
+
+# 卸载
+dsh plugin --profile desktop remove dsh-prompt-scheduler
+```
+
+> `dsh plugin` 实际是把参数转发给该 profile 目录里的 pnpm，所以 `add` / `remove` / `why` 这些写法都成立。
+> 装完同样要**重启 dsh**。
+
+### 装完 / 升级后的检查清单
+
+- [ ] **重启 dsh** —— Host 半边只在启动时注册 `/__dsh-prompt-scheduler` 路由；
+- [ ] 按 `Ctrl + R` 刷新一次界面 —— 前端半边重新加载；
+- [ ] **插件** → 「定时按发送」状态为**运行中**；
+- [ ] 输入框右侧能看到时钟按钮；输入 `/timer` 能看到「定时发送…」这一项；
+- [ ] 设一个 1 分钟的定时，到点自动发出 —— 这是唯一的最终验收。
+
+⚠️ **升级方式不要混**：从 npm 装的和本地目录（`link:`）装的会互相覆盖。开发调试用本地目录，日常使用用 npm 版。
 
 ## 使用（三步）
 
 1. 在输入框里写好内容（可以先不发）。
-2. 点发送按钮**左边那个时钟按钮**，或在输入框里输入 `/timer`（`/timer-off` 取消）。
+2. 点发送按钮**左边那个时钟按钮**，或在输入框里输入 `/timer`（`/timer-off` 取消）/点击输入框左下角“+”。
 3. 选「谷时」或「自定义」时间 → 设定。按钮上出现小圆点表示已定时；再点开可以「改时间 / 取消定时」。
 
 到点自动按发送，页面需要保持打开。
 
-## 边界（这些是设计，不是缺陷）
+## 边界
 
 | 情况 | 行为 |
 |---|---|
@@ -57,7 +119,7 @@ dsh plugin --profile <profile> add dsh-prompt-scheduler
 
 DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段再发，又不想复制粘贴等时间——于是让插件替你按那个按钮。
 
-峰谷规则（默认内置，和 cost-meter 口径一致）：
+峰谷规则：
 
 - **峰时** = UTC `01:00–04:00`、`06:00–10:00`（北京 `09:00–12:00`、`14:00–18:00`）
 - 其余时段、周末、中国法定节假日 = **谷价**
@@ -66,7 +128,15 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
 
 ## 配置
 
-默认只需要时区，其他都有内置值。写在 profile 的 `cordis.patch.yml`：
+**一般不需要改**：默认 `timeZone` 就是 `Asia/Shanghai`，其余都有内置值。
+
+要改的话，配置文件在（`<用户名>` 换成你自己的）：
+
+```
+C:\Users\<用户名>\.dsh\profiles\desktop\cordis.patch.yml
+```
+
+用记事本 / VS Code 打开，在文件末尾加一段（注意缩进是两个空格），保存后**重启 dsh**：
 
 ```yaml
 - id: prompt-scheduler
@@ -75,14 +145,21 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
 ```
 
 可选字段：`peakWindows`（UTC 峰时窗口）、`peakHolidays`（节假日）、`peakEffectiveAt`（峰谷生效时刻）。
+改坏了也不要紧：插件读不到就回退内置规则，不会因此启动失败。
 
 ## 到点没发出去？先看事件日志
 
-插件把每个决策点写进一个文件，不用点界面就能查：
+插件把每个决策点写进一个文件，不用点界面就能查（**在 Windows 终端里运行**）：
 
+```powershell
+# 看最近 20 条
+Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 20
+
+# 文件位置（实际路径，$DSH_HOME 就是这个目录）
+# C:\Users\<用户名>\.dsh\storages\prompt-scheduler\events.log
 ```
-$DSH_HOME\storages\prompt-scheduler\events.log      # 一行一个 JSON，超过 256 KiB 滚成 .1
-```
+
+每行一个 JSON，超过 256 KiB 自动滚成 `events.log.1`：
 
 ```json
 {"kind":"set","fireAtMs":1794909600000,"by":"when:offpeak","phase":"offpeak"}
@@ -142,12 +219,17 @@ test/                 单测（time / peak / host-smoke）
 
 ### 自检
 
+**在仓库目录里运行**（先 `cd "D:\DeepSeek Harness\prompt-scheduler"`），需要 Node ≥ 22 与 npm：
+
 ```powershell
+cd "D:\DeepSeek Harness\prompt-scheduler"
 npm run check           # 语法 + client 静态检查（元素当组件这类只会在运行时炸的写法）
 npm run check:manifest  # 包清单 / locale / 详情页 / files 白名单
 npm test                # 7 + 22 + 125 条断言
 npm run pack:dry        # 看会进包的文件
 ```
+
+这三条都不用先 `npm install`——本仓库没有任何运行时依赖。
 
 ### 兼容版本
 
@@ -158,7 +240,6 @@ npm run pack:dry        # 看会进包的文件
 
 ### 路线图
 
-- 重复定时（每天 / 工作日低谷自动发）——需要重新设计，避免和"定时的是动作"语义打架。
 - 发布到插件市场（等仓库公开后提交）。
 
 ## 许可证

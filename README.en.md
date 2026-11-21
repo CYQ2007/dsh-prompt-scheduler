@@ -30,14 +30,73 @@ and what leaves the composer is **whatever is in it at that moment**.
 
 ## Install
 
-Requires [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`) with a profile:
+You only need a working DeepSeek Harness (`dsh`) install. No extra Node install, no administrator rights.
+
+### Where commands run
+
+Every `powershell` block below runs in a **Windows terminal** (`Win + X` → Terminal / Windows PowerShell),
+not in the dsh chat box. Paste one line at a time and press Enter.
+If `dsh` is not recognised, this machine has no dsh CLI — use option 1, which installs the same thing.
+
+### Option 1 — from the dsh UI (recommended)
+
+1. Open dsh → **Plugins**.
+2. **Add plugin** (top right).
+3. Enter the package name:
+
+   ```
+   dsh-prompt-scheduler
+   ```
+
+4. Leave the install source at its default (mainland China mirror). If a new release is not offered,
+   switch it to the official registry and try again.
+5. Click **Install**, wait for it to finish.
+6. **Quit dsh completely and reopen it** — the Host half registers its routes at startup.
+7. Back in **Plugins**, confirm "Timed send" shows **running**.
+
+The same dialog also accepts two developer sources:
+
+| Source | Enter | What you get |
+|---|---|---|
+| Local directory | `D:\DeepSeek Harness\prompt-scheduler` | **your working copy**; edits apply after a dsh restart |
+| GitHub repo | `https://github.com/CYQ2007/dsh-prompt-scheduler` | **the latest pushed commit** — not for local uncommitted work |
+
+### Option 2 — command line
+
+Check that `dsh` exists first:
 
 ```powershell
-dsh plugin --profile <profile> add dsh-prompt-scheduler
+dsh --version
 ```
 
-Restart dsh afterwards so the Host half registers its routes, and make sure the bundle is enabled in the
-plugin manager.
+Then (`desktop` is the desktop build's default profile name; `dsh plugin --help` explains how to pick another):
+
+```powershell
+# latest
+dsh plugin --profile desktop add dsh-prompt-scheduler
+
+# pin a version
+dsh plugin --profile desktop add dsh-prompt-scheduler@0.5.7
+
+# local working copy (development)
+dsh plugin --profile desktop add link:"D:\DeepSeek Harness\prompt-scheduler"
+
+# uninstall
+dsh plugin --profile desktop remove dsh-prompt-scheduler
+```
+
+`dsh plugin` forwards its arguments to pnpm inside the profile directory, so `add` / `remove` / `why` all work.
+Restart dsh afterwards.
+
+### After installing or upgrading
+
+- [ ] Restart dsh (the Host half only registers `/__dsh-prompt-scheduler` at startup);
+- [ ] Press `Ctrl + R` once so the browser half reloads;
+- [ ] **Plugins** lists "Timed send" as **running**;
+- [ ] The clock button is visible next to send, and `/timer` appears in the command menu;
+- [ ] Arm a 1-minute timer and watch it send — that is the only real acceptance test.
+
+Do not mix install styles: an npm install and a `link:` install replace each other.
 
 ## Use
 
@@ -69,8 +128,15 @@ Sources, in order: this plugin's config → local `cost-meter` ledger (optional)
 
 ## Configuration
 
-Only the time zone is usually needed; everything else has a built-in default. In the profile's
-`cordis.patch.yml`:
+Usually nothing to do: `timeZone` defaults to `Asia/Shanghai` and everything else has a built-in value.
+
+To change it, edit (replace `<user>`):
+
+```
+C:\Users\<user>\.dsh\profiles\desktop\cordis.patch.yml
+```
+
+and append (two-space indentation), then restart dsh:
 
 ```yaml
 - id: prompt-scheduler
@@ -79,14 +145,18 @@ Only the time zone is usually needed; everything else has a built-in default. In
 ```
 
 Optional fields: `peakWindows` (UTC windows), `peakHolidays`, `peakEffectiveAt`.
+A broken config never blocks startup: the plugin falls back to the built-in rules.
 
 ## "It did not send" — read the event log first
 
-Every decision point is appended to one file, so diagnosis never needs the UI:
+Every decision point is appended to one file, so diagnosis never needs the UI.
+Run this in a **Windows terminal**:
 
+```powershell
+Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 20
 ```
-$DSH_HOME/storages/prompt-scheduler/events.log      # one JSON per line, rotates at 256 KiB
-```
+
+One JSON per line; the file rotates to `events.log.1` past 256 KiB:
 
 ```json
 {"kind":"set","fireAtMs":1794909600000,"by":"when:offpeak","phase":"offpeak"}
@@ -101,7 +171,11 @@ in the browser console prints the live client state.
 
 ## Development
 
+Run these **in the repository directory** (a Windows terminal, Node ≥ 22 and npm). No `npm install`
+needed — the package has no runtime dependencies:
+
 ```powershell
+cd "D:\DeepSeek Harness\prompt-scheduler"
 npm run check           # syntax + client static checks
 npm run check:manifest  # manifest, locale, detail page, files whitelist
 npm test                # 7 + 22 + 125 assertions
