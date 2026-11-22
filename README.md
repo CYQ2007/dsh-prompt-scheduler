@@ -55,7 +55,7 @@ English: [README.en.md](README.en.md)
 
 | 来源 | 填什么 | 装到的是 |
 |---|---|---|
-| 本地目录 | `D:\DeepSeek Harness\prompt-scheduler` | **你本地这份**，改代码后重启 dsh 即生效 |
+| 本地目录 | `<你克隆仓库的目录>`（例：`D:\code\dsh-prompt-scheduler`） | **你本地这份**，改代码后重启 dsh 即生效 |
 | GitHub 仓库 | `https://github.com/CYQ2007/dsh-prompt-scheduler` | **远端仓库最新提交**；本地改了没 push 时别用这条 |
 
 ### 方式二：命令行
@@ -76,7 +76,7 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 dsh plugin --profile desktop add dsh-prompt-scheduler@0.5.7
 
 # 装本地源码（开发/调试用）
-dsh plugin --profile desktop add link:"D:\DeepSeek Harness\prompt-scheduler"
+dsh plugin --profile desktop add link:"D:\code\dsh-prompt-scheduler"
 
 # 卸载
 dsh plugin --profile desktop remove dsh-prompt-scheduler
@@ -218,17 +218,18 @@ test/                 单测（time / peak / host-smoke）
 
 ### 自检
 
-**在仓库目录里运行**（先 `cd "D:\DeepSeek Harness\prompt-scheduler"`），需要 Node ≥ 22 与 npm：
+**这一节只给改代码的人**：先把克隆下来的仓库 `cd` 进去（示例路径换成你自己的），需要 Node ≥ 22 与 npm：
 
 ```powershell
-cd "D:\DeepSeek Harness\prompt-scheduler"
+# 换成你克隆仓库的位置
+cd "D:\code\dsh-prompt-scheduler"
 npm run check           # 语法 + client 静态检查（元素当组件这类只会在运行时炸的写法）
 npm run check:manifest  # 包清单 / locale / 详情页 / files 白名单
 npm test                # 7 + 22 + 125 条断言
 npm run pack:dry        # 看会进包的文件
 ```
 
-这三条都不用先 `npm install`——本仓库没有任何运行时依赖。
+从 npm 安装的用户没有源码目录，**不需要跑这些**。四条命令都不用先 `npm install`——本仓库没有任何运行时依赖。
 
 ### 兼容版本
 

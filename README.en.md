@@ -58,7 +58,7 @@ The same dialog also accepts two developer sources:
 
 | Source | Enter | What you get |
 |---|---|---|
-| Local directory | `D:\DeepSeek Harness\prompt-scheduler` | **your working copy**; edits apply after a dsh restart |
+| Local directory | `<your checkout, e.g. D:\code\dsh-prompt-scheduler>` | **your working copy**; edits apply after a dsh restart |
 | GitHub repo | `https://github.com/CYQ2007/dsh-prompt-scheduler` | **the latest pushed commit** — not for local uncommitted work |
 
 ### Option 2 — command line
@@ -79,7 +79,7 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 dsh plugin --profile desktop add dsh-prompt-scheduler@0.5.7
 
 # local working copy (development)
-dsh plugin --profile desktop add link:"D:\DeepSeek Harness\prompt-scheduler"
+dsh plugin --profile desktop add link:"D:\code\dsh-prompt-scheduler"
 
 # uninstall
 dsh plugin --profile desktop remove dsh-prompt-scheduler
@@ -171,16 +171,19 @@ in the browser console prints the live client state.
 
 ## Development
 
-Run these **in the repository directory** (a Windows terminal, Node ≥ 22 and npm). No `npm install`
-needed — the package has no runtime dependencies:
+**For contributors only.** `cd` into your clone first (the path below is an example), with Node ≥ 22 and npm:
 
 ```powershell
-cd "D:\DeepSeek Harness\prompt-scheduler"
+# replace with where you cloned the repository
+cd "D:\code\dsh-prompt-scheduler"
 npm run check           # syntax + client static checks
 npm run check:manifest  # manifest, locale, detail page, files whitelist
 npm test                # 7 + 22 + 125 assertions
 npm run pack:dry        # inspect what would be published
 ```
+
+If you installed from npm you have no source checkout and do not need these. None of them needs
+`npm install` first — the package has no runtime dependencies.
 
 ### Internal HTTP routes
 
