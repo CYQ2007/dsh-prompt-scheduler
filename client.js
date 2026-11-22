@@ -21,9 +21,14 @@ window.__ModuleLoader__.load({
     var HEADER = { 'x-dsh-prompt-scheduler': '1' }
     var POPOVER_WIDTH = 320
     var EDGE = 8
-    var POLL_MS = 5000
+    // 轮询只负责"对账"（另一个标签页/工具改了定时、或页面睡醒后补一次）。
+    // 定时精度由本地 setTimeout 保证，所以没有定时时完全不需要 5 秒一次：
+    // 5s × 常驻 = 720 次/小时；60s 时只有 60 次/小时（-92%）。
+    var POLL_IDLE_MS = 60000
+    var POLL_ARMED_MS = 15000
     var RETRY_MS = 5000
     var GRACE_MS = 5 * 60 * 1000
+    var PRESETS_TTL_MS = 30000
 
     // ---------------------------------------------------------------- dictionaries
     var DICT = {
@@ -247,6 +252,32 @@ window.__ModuleLoader__.load({
       })
     }
 
+    // ---------------------------------------------------------------- host reads
+    /**
+     * 峰谷快照缓存 30 秒：卡片反复开关时不必每次都问 Host。
+     * 快照里只有相位/窗口这类慢变数据，30 秒的偏差对"选谷时"没有影响。
+     */
+    var presetsCache = { at: 0, data: null }
+    function loadPresets() {
+      if (presetsCache.data && Date.now() - presetsCache.at < PRESETS_TTL_MS) {
+        return Promise.resolve(presetsCache.data)
+      }
+      return callHost('/presets', {}).then(function (data) {
+        presetsCache = { at: Date.now(), data: data }
+        return data
+      })
+    }
+
+    /**
+     * 所有"清掉这条 deadline"的地方都走这里：路径与可选 reason 只在一处，
+     * 换路由/加参数时不会漏改（历史上这里有 4 个各自拼路径的调用点）。
+     */
+    function requestTimerClear(sessionId, reason) {
+      var payload = { sessionId: sessionId }
+      if (reason) payload.reason = reason
+      return callHost('/timer/clear', payload)
+    }
+
     // ---------------------------------------------------------------- display helpers
     function pad2(n) { return (n < 10 ? '0' : '') + n }
     function normalizeClock(clock) {
@@ -369,7 +400,15 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------- timer engine
-    var engine = { timeout: null, interval: null, firing: false, sessionId: null, firingWatch: null }
+    var engine = {
+      timeout: null,
+      firing: false,
+      sessionId: null,
+      firingWatch: null,
+      pollTimer: null,
+      syncing: null,
+      syncQueued: false,
+    }
 
     /**
      * 火控锁的唯一写入口：开锁时挂一个看门狗。
@@ -394,12 +433,30 @@ window.__ModuleLoader__.load({
     function armEngine() {
       clearEngineTimer()
       var timer = store.state.timer
-      if (!timer || !store.state.sessionId) return
-      var delay = timer.fireAtMs - Date.now()
-      if (delay > 0) {
-        engine.timeout = setTimeout(function () { fireNow('timer') }, Math.min(delay, 0x7fffffff))
+      if (timer && store.state.sessionId) {
+        var delay = timer.fireAtMs - Date.now()
+        if (delay > 0) {
+          engine.timeout = setTimeout(function () { fireNow('timer') }, Math.min(delay, 0x7fffffff))
+        }
       }
       // Overdue timers are handled by the poll loop (grace + retries).
+      // 定时状态变了 → 轮询节奏也跟着变（有没有定时决定 15s / 60s）。
+      schedulePoll()
+    }
+
+    /**
+     * 自适应轮询：有定时 15s、没定时 60s。用 setTimeout 链而不是 setInterval，
+     * 这样节奏可变、也不会在上一次请求还没回来时叠加。
+     */
+    function schedulePoll(delay) {
+      if (engine.pollTimer !== null) clearTimeout(engine.pollTimer)
+      var wait = typeof delay === 'number' ? delay : (store.state.timer ? POLL_ARMED_MS : POLL_IDLE_MS)
+      engine.pollTimer = setTimeout(pollTick, Math.max(0, wait))
+    }
+    function pollTick() {
+      engine.pollTimer = null
+      if (document.hidden) { schedulePoll(); return }
+      syncTimer().then(function () { schedulePoll() }, function () { schedulePoll() })
     }
     // One press per deadline across tabs: the first tab to reach the time claims
     // a localStorage marker; the others see it and drop their timer instead of
@@ -428,9 +485,10 @@ window.__ModuleLoader__.load({
       var done = function () {
         holdFiring(false)
         patch({ timer: null, open: false, rev: store.state.rev + 1 })
+        armEngine()
       }
       try {
-        callHost('/timer/clear', { sessionId: sessionId }).then(done, done)
+        requestTimerClear(sessionId).then(done, done)
       } catch (e) {
         done()
       }
@@ -469,7 +527,7 @@ window.__ModuleLoader__.load({
         })
       } catch (e) { /* no console */ }
       try {
-        callHost('/timer/clear', { sessionId: sessionId, reason: 'manual-send' }).catch(function () { /* host half may be reloading */ })
+        requestTimerClear(sessionId, 'manual-send').catch(function () { /* host half may be reloading */ })
       } catch (e) { /* clearing is best effort */ }
       clearEngineTimer()
       patch({ timer: null, open: false, rev: store.state.rev + 1 })
@@ -511,23 +569,36 @@ window.__ModuleLoader__.load({
       reportFire(sessionId, timer, 'sent', method, '')
       finishClear()
     }
-    function syncTimer() {      var sessionId = store.state.sessionId
-      if (!sessionId) return
+    /**
+     * 拉一次 Host 上的 deadline。并发调用会被合并成一次（点击、轮询、可见性经常撞在一起），
+     * 返回 Promise 以便调用方接着调度。
+     */
+    function syncTimer() {
+      var sessionId = store.state.sessionId
+      if (!sessionId) return Promise.resolve()
       engine.sessionId = sessionId
-      callHost('/timer', { sessionId: sessionId }).then(function (data) {
+      if (engine.syncing) {
+        engine.syncQueued = true
+        return engine.syncing
+      }
+      engine.syncing = callHost('/timer', { sessionId: sessionId }).then(function (data) {
         if (store.state.sessionId !== sessionId) return
         var timer = data && data.timer ? data.timer : null
         patch({ timer: timer })
         armEngine()
         if (timer && Date.now() >= timer.fireAtMs) fireNow('poll')
-      }).catch(function () { /* host half may be reloading */ })
+      }).catch(function () { /* host half may be reloading */ }).then(function () {
+        engine.syncing = null
+        if (engine.syncQueued) {
+          engine.syncQueued = false
+          schedulePoll(0)
+        }
+      })
+      return engine.syncing
     }
     function startEngine(ctx) {
       ctx.effect(function () {
-        engine.interval = setInterval(function () {
-          if (document.hidden) return
-          syncTimer()
-        }, POLL_MS)
+        schedulePoll(0)
         function onVisible() {
           if (document.hidden) return
           // Self-heal: state says open but no card is mounted (a render threw, or the
@@ -542,7 +613,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('focus', onVisible)
         return function () {
           clearEngineTimer()
-          if (engine.interval !== null) clearInterval(engine.interval)
+          if (engine.pollTimer !== null) { clearTimeout(engine.pollTimer); engine.pollTimer = null }
           document.removeEventListener('visibilitychange', onVisible)
           window.removeEventListener('focus', onVisible)
         }
@@ -726,7 +797,7 @@ window.__ModuleLoader__.load({
       var load = React.useCallback(function () {
         setLoading(true)
         return Promise.all([
-          callHost('/presets', {}),
+          loadPresets(),
           callHost('/timer', { sessionId: state.sessionId }),
         ]).then(function (results) {
           var nextCfg = results[0] || null
@@ -816,8 +887,9 @@ window.__ModuleLoader__.load({
         if (busy) return
         setBusy(true)
         setError('')
-        callHost('/timer/clear', { sessionId: state.sessionId }).then(function () {
+        requestTimerClear(state.sessionId).then(function () {
           patch({ timer: null, rev: store.state.rev + 1 })
+          armEngine()
           setEditing(true)
           setOk(t('cancelled'))
         }).catch(function (err) {
@@ -955,8 +1027,9 @@ window.__ModuleLoader__.load({
     function clearFromCommand(session) {
       var sessionId = sessionIdOf(session)
       if (!sessionId) return
-      callHost('/timer/clear', { sessionId: sessionId }).then(function () {
+      requestTimerClear(sessionId).then(function () {
         if (store.state.sessionId === sessionId) patch({ timer: null, rev: store.state.rev + 1 })
+        armEngine()
       }).catch(function () { /* host half may be reloading */ })
     }
 

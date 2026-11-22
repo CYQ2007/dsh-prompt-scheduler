@@ -37,8 +37,26 @@ lines.forEach((line, index) => {
 })
 
 // 2) 运行时必需符号
-for (const needle of ['holdFiring', 'overlayInDom', 'pressSend', 'callHost', 'reportFire']) {
+for (const needle of [
+  'holdFiring',
+  'overlayInDom',
+  'pressSend',
+  'callHost',
+  'reportFire',
+  'requestTimerClear',
+  'loadPresets',
+  'schedulePoll',
+]) {
   if (!text.includes(needle)) fail(`client.js 里缺少必需符号 "${needle}"`)
+}
+
+// 3) 轮询必须是自适应的 setTimeout 链：setInterval 会把节奏锁死成固定间隔
+//    （历史问题：5 秒无条件轮询 = 720 次/小时）。要改回固定轮询，请连同这条规则一起改。
+if (/\bsetInterval\s*\(/.test(text)) {
+  fail('client.js 里出现了 setInterval()：轮询应为 schedulePoll 的 setTimeout 链（自适应 60s/15s）')
+}
+for (const needle of ['POLL_IDLE_MS', 'POLL_ARMED_MS', 'PRESETS_TTL_MS']) {
+  if (!text.includes(needle)) fail(`client.js 里缺少轮询常量 "${needle}"`)
 }
 
 if (failed > 0) {

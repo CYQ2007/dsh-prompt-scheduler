@@ -187,6 +187,14 @@ function readJsonBody(req) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       size += buffer.length
       if (size > MAX_BODY_BYTES) {
+        // 超限：丢掉已累积的块，并把剩余数据 drain 掉再拒绝。
+        // 不 drain 的话发送端可能一直等到超时，响应也送不回去。
+        chunks.length = 0
+        try {
+          req.resume()
+        } catch {
+          /* socket already gone */
+        }
         settle(reject, withStatus(new Error('请求体超过 256 KiB 上限'), 413))
         return
       }
