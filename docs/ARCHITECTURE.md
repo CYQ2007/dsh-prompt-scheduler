@@ -27,11 +27,17 @@
 └───────────────────────────────┬─────────────────────────────────────┘
                                 │ POST /__dsh-prompt-scheduler/{presets,phase,timer,timer/set,timer/clear,timer/report,events}
 ┌───────────────────────────────▼─────────────────────────────────────┐
-│ Host（index.js + lib/*.js）—— 只算峰谷、只存截止时间，绝不发送         │
-│  ├─ lib/peak.js       峰谷规则：cost-meter 账本（可选）→ 内置官方规则   │
-│  ├─ lib/time.js       展示时区工具（Intl 墙钟 ↔ 时刻）                 │
-│  ├─ lib/deadline.js   截止时间落盘（原子写，$DSH_HOME/storages/…）     │
-│  └─ agent 工具        send_timer（status / set / clear）              │
+│ Host（index.js 只做装配 + lib/*.js 分层）—— 只算峰谷、只存截止时间，绝不发送 │
+│  ├─ lib/routes.js     路由层：子路径 → 业务操作 → JSON（任何异常收敛成 JSON） │
+│  ├─ lib/http.js       传输层：前缀、CSRF 头、请求体上限、响应写出             │
+│  ├─ lib/operations.js 业务层：deadline 读写 + 事件记录（HTTP 与工具共用）    │
+│  ├─ lib/presets.js    计算层：峰谷快照 / 任意时刻相位 / 时间选择解析          │
+│  ├─ lib/tool.js       agent 工具 send_timer（status / set / clear / log）   │
+│  ├─ lib/peak.js       峰谷规则：cost-meter 账本（可选）→ 内置官方规则        │
+│  ├─ lib/time.js       展示时区工具（Intl 墙钟 ↔ 时刻，formatter 有缓存）     │
+│  ├─ lib/deadline.js   截止时间落盘（原子写，$DSH_HOME/storages/…）          │
+│  ├─ lib/events.js     事件日志（JSONL，单代滚动）                            │
+│  └─ lib/util.js       失败表达 {ok:false,code,message} / 清理 / 日志         │
 └───────────────────────────────┬─────────────────────────────────────┘
                                 │ 页面里真正按下发送：普通用户消息 + 正常一轮
 ┌───────────────────────────────▼─────────────────────────────────────┐

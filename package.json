@@ -38,7 +38,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "node --check index.js && node --check lib/deadline.js && node --check lib/events.js && node --check lib/peak.js && node --check lib/time.js && node --check client.js && node scripts/check-client.mjs",
+    "check": "node scripts/check-syntax.mjs && node scripts/check-client.mjs",
     "check:manifest": "node scripts/check-manifest.mjs",
     "test": "node test/time.test.mjs && node test/peak.test.mjs && node test/host-smoke.mjs",
     "pack:dry": "npm pack --dry-run"

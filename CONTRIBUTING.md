@@ -72,6 +72,34 @@ dsh plugin --profile <profile> add <本目录绝对路径>
 - 浏览器端只能用 `--dsw-*` 主题变量做颜色；不要 `require` 任何 `@deepseek-ai/*` 包。
 - 新增或修改 HTTP 字段时，同步更新 `README.md` 的接口表与 `docs/ARCHITECTURE.md`。
 
+## 进度记录纪律（硬性要求）
+
+对话不是档案。**任何一次改动，只有写进仓库才算完成**——上下文会被压缩、会话会被换掉，
+而 `docs/PROGRESS.md` 是唯一的"当前状态"来源（它开头就写着"压缩后第一件事读本文件"）。
+
+### 改完必须更新哪几个文件
+
+| 触发 | 必须更新 |
+|---|---|
+| 任何代码改动 | `CHANGELOG.md` 的 `[Unreleased]` 或当前版本小节 |
+| 改动影响"现在在哪 / 验过什么" | `docs/PROGRESS.md`：状态快照（版本、HEAD、npm、dsh 版本、测试计数）+ 验证矩阵 |
+| 做了有取舍的决定 | `docs/DECISIONS.md`：新增 `D<n>`，写清决定、原因、代价、否决了什么 |
+| 改了分层 / 数据流 / 接口 | `docs/ARCHITECTURE.md`（分层图和关键设计决定）+ `README.md` 的接口表 |
+| 推进了复查清单里的项 | `docs/REVIEW.md` 对应 P 项状态 |
+| 发版 | `PROGRESS` 的 npm 行、`RELEASING.md` 里踩到的新坑、`git tag` |
+
+### 记录的写法要求
+
+1. **可复核**：写数字、命令、提交号、sha1，不写"已优化""应该没问题"。
+2. **区分验过与未验**：矩阵里用 ✅ / ⚠️ 明确标出，"单测通过但真机没验"要写成两件事。
+3. **写下一步**：PROGRESS 的"下一步"永远保持有序、可执行（谁都能照着做）。
+4. **不写流水账**：只记"现在是什么、为什么、还剩什么"，逐日过程交给 `git log`。
+
+### 上下文压缩后的恢复口径
+
+说一句"继续 prompt-scheduler"，然后按顺序读：`docs/PROGRESS.md`（状态与下一步）→
+`docs/REVIEW.md`（未完成的 P 项）→ `docs/DECISIONS.md`（别推翻已定的决策）。
+
 ## 报告问题
 
 - Bug：用 issue 模板，附 dsh 版本（设置页可见）、操作系统、复现步骤、以及 `%USERPROFILE%\.dsh` 里与插件相关的日志行。

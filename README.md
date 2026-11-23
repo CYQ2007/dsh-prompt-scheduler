@@ -204,16 +204,23 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 ### 目录结构
 
 ```
-index.js              Host 入口：峰谷路由 + /timer 三路由 + /timer/report + /events + 工具 send_timer
+index.js              Host 入口，只做装配（读配置 → 建 store/events → 注册路由与工具）
+lib/routes.js         路由层：7 个子路径 → 业务操作 → JSON
+lib/http.js           传输层：前缀 / CSRF 头 / 256 KiB 上限 / 响应写出
+lib/operations.js     业务层：deadline 读写 + 事件记录（HTTP 与 agent 工具共用）
+lib/presets.js        计算层：峰谷快照 / 任意时刻相位 / 时间选择解析
+lib/tool.js           agent 工具 send_timer（status / set / clear / log）
 lib/peak.js           峰谷规则（cost-meter 账本可选 / 内置官方规则）
-lib/time.js           展示时区工具
+lib/time.js           展示时区工具（Intl formatter 有缓存）
 lib/deadline.js       deadline 落盘（timer.json，原子写）
 lib/events.js         事件日志（events.log，单代滚动）
+lib/util.js           失败表达 {ok,code,message} / 清理 / 日志
 client.js             浏览器端：时钟按钮 + 小卡片 + 到点按发送 + 结局回报 + 多标签页协调
 cordis.patch.yml      bundle patch + 默认 config
 locale/{zh,en}.json   插件管理页标题/描述/详情页
 docs/DETAIL*.md       插件详情页（一行图 + 预览 SVG）
 test/                 单测（time / peak / host-smoke）
+scripts/              语法检查 / client 静态检查 / 包清单检查
 ```
 
 ### 自检

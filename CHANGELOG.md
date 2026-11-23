@@ -13,6 +13,10 @@
 
 ### Changed
 
+- **Host 侧按职责拆文件**（开源前复查 P1，纯搬移、行为不变）：`index.js` 从 769 行缩到 60 行，只剩装配；
+  业务落到 `lib/http.js`（传输层）、`lib/presets.js`（峰谷计算）、`lib/operations.js`（deadline 读写与事件，
+  HTTP 与工具共用）、`lib/routes.js`（子路径分发）、`lib/tool.js`（`send_timer`）、`lib/util.js`（失败表达/清理）。
+  "HTTP 与工具行为一致"因此成了结构保证，不再靠两边各抄一遍。
 - **轮询从"固定 5 秒"改成自适应**：没有定时时 60 秒一次、有定时 15 秒一次，其余靠事件触发
   （点开卡片 / 设置 / 取消 / 回到前台 / 另一个标签页改动）。定时精度本来就由本地 `setTimeout` 保证，
   轮询只负责对账。常驻一个标签页的请求量从 **720 次/小时降到 60 次/小时**（有定时时 240 次/小时）。
@@ -20,6 +24,8 @@
 - `/presets` 在客户端缓存 30 秒，卡片反复开关不再重复请求。
 - 4 处各自拼 `/timer/clear` 的调用点合并成 `requestTimerClear()`；清掉定时后立刻恢复 60 秒节奏
   （否则会多跑几轮 15 秒）。
+- `npm run check` 改为遍历全仓库所有 `.js/.mjs` 做语法检查（`scripts/check-syntax.mjs`）：
+  以前把文件名逐个列在 package.json 里，拆文件/加文件时必漏检。
 
 ### Fixed
 
