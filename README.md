@@ -181,8 +181,8 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 
 | 子路径 | 请求 | 成功返回 |
 |---|---|---|
-| `/presets`（`/config` 同体） | `{}` | 峰谷快照（相位、下次谷时/峰时、规则来源） |
-| `/phase` | `{date, time}` 或 `{at}` | 指定时刻的相位 |
+| `/snapshot` | `{}` | 峰谷快照（相位、下次谷时/峰时、规则来源） |
+| `/snapshot` | `{date, time}` 或 `{at}` | 同一份快照，另加 `target`（该时刻的相位） |
 | `/timer` | `{sessionId}` | `{ok, timer: null \| {fireAtMs, fireAtLocal, phase, createdAtMs, overdueMs}}` |
 | `/timer/set` | `{sessionId, when?: 'offpeak'\|'now', date?, time?, at?, fireAtMs?}` | `{ok, timer}` |
 | `/timer/clear` | `{sessionId, reason?}` | `{ok, cleared, reason?}` |

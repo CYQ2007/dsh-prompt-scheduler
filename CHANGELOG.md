@@ -28,6 +28,40 @@
 > 之后的硬规则：**新测试 harness 第一次只能单用例 + 内存/时间上限跑**；客户端测试只能走
 > `scripts/run-client-tests.mjs`。
 
+## [0.6.0] - 2026-11-23
+
+**破坏性变更**：HTTP 接口从 8 个路径收敛到 6 个。只影响直接调接口的脚本/插件；装插件用的用户无感。
+
+### Changed（breaking）
+
+- **`/presets` 与 `/phase` 合并为 `/snapshot`**：
+  - `{ }` → 当前的峰谷快照（与旧 `/presets` 同体）；
+  - `{date,time}` 或 `{at}` → 同一份快照，另加 `target` 描述该时刻的相位（旧 `/phase` 的全部字段）。
+  - 理由：两者共用同一套峰谷计算，拆成两个路径只是让客户端多一条分支、文档多一行、测试多一处。
+- **删除 `/config`**：它一直是 `/presets` 的早期别名，没有独立语义。
+- **旧路径不再静默兼容**，而是返回 `410 gone` 并说明去哪了：静默兜底会让"以为已经删掉"变成永久的双份维护。
+
+### 迁移
+
+| 旧 | 新 |
+|---|---|
+| `POST /presets {}` | `POST /snapshot {}` |
+| `POST /config {}` | `POST /snapshot {}` |
+| `POST /phase {date,time}` | `POST /snapshot {date,time}` → 读 `body.target` |
+
+⚠️ **Host 与浏览器半边必须一起升级**：这不是"可选迁移"，两半都改了口径。
+从 npm 装/市场装的用户整体替换，无感；手工覆盖过 `client.js` 的（比如早期用文件替换升级的机器）
+必须两半一起换，否则卡片读不到峰谷（旧 client 打 `/presets` 会收到 `410`）。
+
+### 不变
+
+- `/timer`、`/timer/set`、`/timer/clear`、`/timer/report`、`/events` 的请求与响应字段完全不变；
+- agent 工具 `send_timer` 的入参与出参不变（它走的是内部操作层，不经过这些路径）。
+
+### 测试
+
+`host-smoke` 125 → 128 条：新增 `/snapshot` 的 `target` 断言、旧路径 `410` 断言。
+
 ## [0.5.8] - 2026-11-22
 
 开源前复查（[docs/REVIEW.md](docs/REVIEW.md)）的 P0 落地，无功能变化。

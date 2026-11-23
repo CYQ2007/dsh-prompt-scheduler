@@ -25,7 +25,7 @@
 │   └─ 多标签页：localStorage 抢占标记，先到者按一次发送                  │
 │ 数据来源：只调本插件 Host 路由（fetch 同源 + 自定义 CSRF 头）          │
 └───────────────────────────────┬─────────────────────────────────────┘
-                                │ POST /__dsh-prompt-scheduler/{presets,phase,timer,timer/set,timer/clear,timer/report,events}
+                                │ POST /__dsh-prompt-scheduler/{snapshot,timer,timer/set,timer/clear,timer/report,events}
 ┌───────────────────────────────▼─────────────────────────────────────┐
 │ Host（index.js 只做装配 + lib/*.js 分层）—— 只算峰谷、只存截止时间，绝不发送 │
 │  ├─ lib/routes.js     路由层：子路径 → 业务操作 → JSON（任何异常收敛成 JSON） │

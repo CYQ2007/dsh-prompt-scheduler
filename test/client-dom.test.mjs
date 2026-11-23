@@ -181,7 +181,7 @@ function baseHandlers(timer) {
       return { ok: true, timer: null }
     }
     if (path === '/timer/report') return { ok: true, recorded: true }
-    if (path === '/presets') {
+    if (path === '/snapshot') {
       return {
         ok: true,
         timeZone: 'Asia/Shanghai',

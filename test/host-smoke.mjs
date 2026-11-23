@@ -233,30 +233,30 @@ async function main() {
   // /presets、/phase（原断言保留；固定 now = 2026-11-04T12:00:00Z = 北京 20:00 谷时）
   // =========================================================================
   await withNow('2026-11-04T12:00:00Z', async (nowMs) => {
-    const presets = await callRoute(handler, '/presets', {})
+    const presets = await callRoute(handler, '/snapshot', {})
     console.log('[smoke] /presets.phaseNow =', JSON.stringify(presets.body?.phaseNow))
-    check('/presets 返回 200 且 ok:true', presets.status === 200 && presets.body?.ok === true, presets.body)
-    checkEqual('/presets Content-Type', presets.headers?.['Content-Type'], 'application/json; charset=utf-8')
-    checkEqual('/presets Cache-Control', presets.headers?.['Cache-Control'], 'no-store')
-    checkEqual('/presets source', presets.body?.source, 'plugin-config')
-    checkEqual('/presets timeZone', presets.body?.timeZone, 'Asia/Shanghai')
-    checkEqual('/presets nowMs = 冻结时间', presets.body?.nowMs, nowMs)
-    checkEqual('/presets nowLocal', presets.body?.nowLocal, { date: '2026-11-04', time: '20:00:00' })
-    checkEqual('/presets peakEnabled', presets.body?.peakEnabled, true)
-    checkEqual('/presets peakWindowsUtc', presets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
-    checkEqual('/presets peakWindowsLocal', presets.body?.peakWindowsLocal, [
+    check('/snapshot 返回 200 且 ok:true', presets.status === 200 && presets.body?.ok === true, presets.body)
+    checkEqual('/snapshot Content-Type', presets.headers?.['Content-Type'], 'application/json; charset=utf-8')
+    checkEqual('/snapshot Cache-Control', presets.headers?.['Cache-Control'], 'no-store')
+    checkEqual('/snapshot source', presets.body?.source, 'plugin-config')
+    checkEqual('/snapshot timeZone', presets.body?.timeZone, 'Asia/Shanghai')
+    checkEqual('/snapshot nowMs = 冻结时间', presets.body?.nowMs, nowMs)
+    checkEqual('/snapshot nowLocal', presets.body?.nowLocal, { date: '2026-11-04', time: '20:00:00' })
+    checkEqual('/snapshot peakEnabled', presets.body?.peakEnabled, true)
+    checkEqual('/snapshot peakWindowsUtc', presets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
+    checkEqual('/snapshot peakWindowsLocal', presets.body?.peakWindowsLocal, [
       { start: '09:00', end: '12:00' },
       { start: '14:00', end: '18:00' },
     ])
-    checkEqual('/presets peakHolidays', presets.body?.peakHolidays, DEFAULT_PEAK_HOLIDAYS)
+    checkEqual('/snapshot peakHolidays', presets.body?.peakHolidays, DEFAULT_PEAK_HOLIDAYS)
     checkEqual(
-      '/presets offPeakNote',
+      '/snapshot offPeakNote',
       presets.body?.offPeakNote,
       '峰时：北京时间 09:00–12:00、14:00–18:00；其余时段、周末与法定节假日全天为谷价。',
     )
     const phaseNow = presets.body?.phaseNow
     check(
-      '/presets phaseNow 结构完整',
+      '/snapshot phaseNow 结构完整',
       Boolean(phaseNow) &&
         ['peak', 'offpeak', 'base'].includes(phaseNow.phase) &&
         phaseNow.label === PHASE_LABEL[phaseNow.phase] &&
@@ -267,34 +267,38 @@ async function main() {
         Number.isFinite(phaseNow.minutesUntil),
       phaseNow,
     )
-    checkEqual('/presets 20:00 北京 = 谷时', [phaseNow?.phase, phaseNow?.label], ['offpeak', '谷时'])
+    checkEqual('/snapshot 20:00 北京 = 谷时', [phaseNow?.phase, phaseNow?.label], ['offpeak', '谷时'])
     checkEqual(
-      '/presets 谷时结束 = 次日 09:00 北京（进峰）',
+      '/snapshot 谷时结束 = 次日 09:00 北京（进峰）',
       [phaseNow?.endsAtLocal?.date, phaseNow?.endsAtLocal?.time, phaseNow?.minutesUntil],
       ['2026-11-05', '09:00:00', 780],
     )
     checkEqual(
-      '/presets nextOffPeak = now+60s',
+      '/snapshot nextOffPeak = now+60s',
       [presets.body?.nextOffPeak?.atMs, presets.body?.nextOffPeak?.minutesUntil],
       [Date.parse('2026-11-04T12:01:00Z'), 1],
     )
     checkEqual(
-      '/presets nextPeak = 次日 09:00 北京',
+      '/snapshot nextPeak = 次日 09:00 北京',
       presets.body?.nextPeak?.atMs,
       Date.parse('2026-11-05T01:00:00Z'),
     )
 
-    const configRes = await callRoute(handler, '/config', {})
-    check('/config 返回 200 且 ok:true', configRes.status === 200 && configRes.body?.ok === true)
+    // v0.6.0：/presets 与 /phase 合并成 /snapshot；旧路径明确 410
+    const snapshotRes = await callRoute(handler, '/snapshot', {})
+    check(
+      '/snapshot 空请求 -> 200 且 ok:true',
+      snapshotRes.status === 200 && snapshotRes.body?.ok === true,
+    )
     checkEqual(
-      '/config 与 /presets 稳定字段一致',
+      '/snapshot 与旧 /presets 稳定字段一致',
       [
-        configRes.body?.source,
-        configRes.body?.timeZone,
-        configRes.body?.peakWindowsUtc,
-        configRes.body?.peakWindowsLocal,
-        configRes.body?.peakHolidays,
-        configRes.body?.offPeakNote,
+        snapshotRes.body?.source,
+        snapshotRes.body?.timeZone,
+        snapshotRes.body?.peakWindowsUtc,
+        snapshotRes.body?.peakWindowsLocal,
+        snapshotRes.body?.peakHolidays,
+        snapshotRes.body?.offPeakNote,
       ],
       [
         presets.body?.source,
@@ -305,33 +309,63 @@ async function main() {
         presets.body?.offPeakNote,
       ],
     )
-    check('/presets 带查询串仍命中', (await callRoute(handler, '/presets', {}, { url: `${ROUTE_PREFIX}/presets?x=1` })).body?.ok === true)
-    check('/config 尾斜杠仍命中', (await callRoute(handler, '/config/', {})).body?.ok === true)
+    check('/snapshot 空请求不带 target', snapshotRes.body?.target === undefined)
+    check(
+      '/snapshot 带查询串仍命中',
+      (await callRoute(handler, '/snapshot', {}, { url: `${ROUTE_PREFIX}/snapshot?x=1` })).body?.ok ===
+        true,
+    )
+    check('/snapshot 尾斜杠仍命中', (await callRoute(handler, '/snapshot/', {})).body?.ok === true)
 
-    const peakPhase = await callRoute(handler, '/phase', { date: '2026-11-03', time: '10:00' })
-    checkEqual('/phase 峰时 date/time', [peakPhase.body?.date, peakPhase.body?.time], ['2026-11-03', '10:00:00'])
-    checkEqual('/phase 峰时 at', peakPhase.body?.at, '2026-11-03T02:00:00.000Z')
-    checkEqual('/phase 峰时 phase/label', [peakPhase.body?.phase, peakPhase.body?.label], ['peak', '峰时'])
-    checkEqual('/phase 峰时 nextOffPeak.atMs', peakPhase.body?.nextOffPeak?.atMs, Date.parse('2026-11-03T04:00:00Z'))
-    check('/phase minutesUntil 是 number', typeof peakPhase.body?.minutesUntil === 'number')
-
-    const holidayPhase = await callRoute(handler, '/phase', { date: '2026-10-02', time: '10:00' })
+    const peakPhase = await callRoute(handler, '/snapshot', { date: '2026-11-03', time: '10:00' })
+    const peakTarget = peakPhase.body?.target
+    checkEqual('/snapshot target 峰时 date/time', [peakTarget?.date, peakTarget?.time], ['2026-11-03', '10:00:00'])
+    checkEqual('/snapshot target 峰时 at', peakTarget?.at, '2026-11-03T02:00:00.000Z')
+    checkEqual('/snapshot target 峰时 phase/label', [peakTarget?.phase, peakTarget?.label], ['peak', '峰时'])
     checkEqual(
-      '/phase 节假日全天谷',
-      [holidayPhase.body?.phase, holidayPhase.body?.holiday, holidayPhase.body?.label],
+      '/snapshot target 峰时 nextOffPeak.atMs',
+      peakTarget?.nextOffPeak?.atMs,
+      Date.parse('2026-11-03T04:00:00Z'),
+    )
+    check('/snapshot target minutesUntil 是 number', typeof peakTarget?.minutesUntil === 'number')
+
+    const holidayPhase = (await callRoute(handler, '/snapshot', { date: '2026-10-02', time: '10:00' })).body?.target
+    checkEqual(
+      '/snapshot target 节假日全天谷',
+      [holidayPhase?.phase, holidayPhase?.holiday, holidayPhase?.label],
       ['offpeak', true, '谷时'],
     )
-    const sundayPhase = await callRoute(handler, '/phase', { date: '2026-10-04', time: '10:00' })
-    checkEqual('/phase 周末+节假日都标记', [sundayPhase.body?.weekend, sundayPhase.body?.holiday], [true, true])
-    checkEqual('/phase at RFC3339 与 date+time 等价', (await callRoute(handler, '/phase', { at: '2026-11-03T02:00:00Z' })).body?.phase, 'peak')
-    checkEqual('/phase 空请求 = 现在（谷时）', (await callRoute(handler, '/phase', {})).body?.phase, 'offpeak')
+    const sundayPhase = (await callRoute(handler, '/snapshot', { date: '2026-10-04', time: '10:00' })).body?.target
     checkEqual(
-      '/phase 非法日期 -> invalid_time',
-      (await callRoute(handler, '/phase', { date: '2026-02-30', time: '10:00' })).body?.message,
+      '/snapshot target 周末+节假日都标记',
+      [sundayPhase?.weekend, sundayPhase?.holiday],
+      [true, true],
+    )
+    checkEqual(
+      '/snapshot at RFC3339 与 date+time 等价',
+      (await callRoute(handler, '/snapshot', { at: '2026-11-03T02:00:00Z' })).body?.target?.phase,
+      'peak',
+    )
+    checkEqual(
+      '/snapshot 非法日期 -> invalid_time',
+      (await callRoute(handler, '/snapshot', { date: '2026-02-30', time: '10:00' })).body?.message,
       '请输入有效的日期和时间',
     )
-    checkEqual('/phase 非法时间 -> invalid_time', (await callRoute(handler, '/phase', { date: '2026-11-03', time: '25:00' })).body?.code, 'invalid_time')
-    checkEqual('/phase 非法 at -> invalid_time', (await callRoute(handler, '/phase', { at: 'nope' })).body?.code, 'invalid_time')
+    checkEqual(
+      '/snapshot 非法时间 -> invalid_time',
+      (await callRoute(handler, '/snapshot', { date: '2026-11-03', time: '25:00' })).body?.code,
+      'invalid_time',
+    )
+    checkEqual(
+      '/snapshot 非法 at -> invalid_time',
+      (await callRoute(handler, '/snapshot', { at: 'nope' })).body?.code,
+      'invalid_time',
+    )
+
+    for (const oldPath of ['/presets', '/phase', '/config']) {
+      const gone = await callRoute(handler, oldPath, {})
+      checkEqual(`${oldPath} 已合并 -> 410 gone`, [gone.status, gone.body?.code], [410, 'gone'])
+    }
 
     // =======================================================================
     // /timer：空 -> set -> 回读
@@ -507,9 +541,9 @@ async function main() {
   // =========================================================================
   const homePlain = makeHome('plain')
   const plainInstance = applyInstance({ home: homePlain, config: { timeZone: 'Asia/Shanghai' } })
-  const plainPresets = await callRoute(plainInstance.state.route.handler, '/presets', {})
-  checkEqual('/presets(无覆盖，无账本) source = builtin', plainPresets.body?.source, 'builtin')
-  checkEqual('/presets(无覆盖) peakWindowsUtc = builtin', plainPresets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
+  const plainPresets = await callRoute(plainInstance.state.route.handler, '/snapshot', {})
+  checkEqual('/snapshot(无覆盖，无账本) source = builtin', plainPresets.body?.source, 'builtin')
+  checkEqual('/snapshot(无覆盖) peakWindowsUtc = builtin', plainPresets.body?.peakWindowsUtc, DEFAULT_PEAK_WINDOWS)
   plainInstance.disposeAll()
 
   // =========================================================================
@@ -576,7 +610,7 @@ async function main() {
   // =========================================================================
   // 协议层错误
   // =========================================================================
-  const noCsrf = await callRoute(handler, '/presets', {}, { headers: {} })
+  const noCsrf = await callRoute(handler, '/snapshot', {}, { headers: {} })
   checkEqual('缺 CSRF 请求头 -> 403', [noCsrf.status, noCsrf.body?.ok, noCsrf.body?.code], [403, false, 'forbidden'])
   checkEqual('403 响应仍是 JSON', noCsrf.headers?.['Content-Type'], 'application/json; charset=utf-8')
   const getRes = await callRoute(handler, '/timer', undefined, { method: 'GET' })

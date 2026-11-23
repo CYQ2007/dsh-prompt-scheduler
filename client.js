@@ -256,13 +256,14 @@ window.__ModuleLoader__.load({
     /**
      * 峰谷快照缓存 30 秒：卡片反复开关时不必每次都问 Host。
      * 快照里只有相位/窗口这类慢变数据，30 秒的偏差对"选谷时"没有影响。
+     * v0.6.0 起 /presets 与 /phase 合并成 /snapshot（带 date/time 时结果在 target）。
      */
     var presetsCache = { at: 0, data: null }
     function loadPresets() {
       if (presetsCache.data && Date.now() - presetsCache.at < PRESETS_TTL_MS) {
         return Promise.resolve(presetsCache.data)
       }
-      return callHost('/presets', {}).then(function (data) {
+      return callHost('/snapshot', {}).then(function (data) {
         presetsCache = { at: Date.now(), data: data }
         return data
       })
@@ -842,8 +843,10 @@ window.__ModuleLoader__.load({
         if (!date || !clock) { setPhase(null); return function () {} }
         var alive = true
         var handle = setTimeout(function () {
-          callHost('/phase', { date: date, time: clock }).then(function (res) {
-            if (alive) setPhase(res)
+          callHost('/snapshot', { date: date, time: clock }).then(function (res) {
+            if (!alive) return
+            // v0.6.0：目标时刻的相位在 target 里；旧 Host 会直接返回相位对象，做一次兼容。
+            setPhase(res && res.target ? res.target : (res && res.phase ? res : null))
           }).catch(function (err) {
             if (alive) setPhase({ error: messageOf(err, t) })
           })

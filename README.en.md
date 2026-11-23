@@ -192,8 +192,8 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 
 | Sub path | Request | Success |
 |---|---|---|
-| `/presets` (`/config` alias) | `{}` | peak snapshot (phase, next off-peak/peak, rule source) |
-| `/phase` | `{date, time}` or `{at}` | phase at that instant |
+| `/snapshot` | `{}` | peak snapshot (phase, next off-peak/peak, rule source) |
+| `/snapshot` | `{date, time}` or `{at}` | the same snapshot plus `target` (phase at that instant) |
 | `/timer` | `{sessionId}` | `{ok, timer: null \| {fireAtMs, fireAtLocal, phase, createdAtMs, overdueMs}}` |
 | `/timer/set` | `{sessionId, when?, date?, time?, at?, fireAtMs?}` | `{ok, timer}` |
 | `/timer/clear` | `{sessionId, reason?}` | `{ok, cleared, reason?}` |
