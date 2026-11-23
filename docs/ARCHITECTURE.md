@@ -16,14 +16,16 @@
 │ shell.overlay             贴着按钮的小卡片（无蒙版、不抢焦点）          │
 │   ├─ 未设定：谷时 / 自定义 + 「设定」                                 │
 │   └─ 已设定：将于 HH:MM 自动按发送 + 「改时间 / 取消定时」              │
-│ 计时引擎：每 5 秒轮询 /timer + 本地 setTimeout；到点 pressSend()        │
+│ 计时引擎：自适应轮询 /timer（无定时 60s / 有定时 15s）+ 本地 setTimeout │
+│   ├─ 到点精度靠 setTimeout；轮询只负责对账，且并发请求单飞合并           │
 │   ├─ pressSend：按 aria-label 找发送按钮并 click；找不到再用编辑框发 Enter│
 │   ├─ 输入框为空 → 取消定时，不发                                       │
 │   ├─ 过期超过 5 分钟 → 取消定时，不补发                                │
+│   ├─ 用户手动发送（composer phase='sending'）→ 立刻取消定时            │
 │   └─ 多标签页：localStorage 抢占标记，先到者按一次发送                  │
 │ 数据来源：只调本插件 Host 路由（fetch 同源 + 自定义 CSRF 头）          │
 └───────────────────────────────┬─────────────────────────────────────┘
-                                │ POST /__dsh-prompt-scheduler/{presets,phase,timer,timer/set,timer/clear}
+                                │ POST /__dsh-prompt-scheduler/{presets,phase,timer,timer/set,timer/clear,timer/report,events}
 ┌───────────────────────────────▼─────────────────────────────────────┐
 │ Host（index.js + lib/*.js）—— 只算峰谷、只存截止时间，绝不发送         │
 │  ├─ lib/peak.js       峰谷规则：cost-meter 账本（可选）→ 内置官方规则   │
