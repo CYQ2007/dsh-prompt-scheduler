@@ -100,6 +100,19 @@ dsh plugin --profile <profile> add <本目录绝对路径>
 说一句"继续 prompt-scheduler"，然后按顺序读：`docs/PROGRESS.md`（状态与下一步）→
 `docs/REVIEW.md`（未完成的 P 项）→ `docs/DECISIONS.md`（别推翻已定的决策）。
 
+### 测试的运行纪律（硬性，来自一次事故）
+
+2026-11-23：新写的客户端测试 harness 第一次被裸跑（`node test/client-dom.test.mjs`），
+测试桩让客户端无限重渲染，进程涨到 3–4 GB，**把同机的 dsh 和 WorkBuddy 一起拖进 OOM 崩溃**。
+之后固定下来：
+
+1. **任何新 harness 第一次只能单用例 + 上限**：`node --max-old-space-size=256 --test-name-pattern=<一条>`，
+   外加墙钟强杀；跑通再跑全套。
+2. **客户端测试只能走 `npm test` / `scripts/run-client-tests.mjs`**：脚本内置 256 MB 堆上限与
+   60 秒强杀。不要绕过它直接 `node test/client-dom.test.mjs`。
+3. **测试桩要能自己喊停**：`client-dom` 的 fetch 桩在 120 次调用后直接判死（而不是等 OOM）。
+4. 桩必须实现客户端真实使用的方法——比如 `callHost` 用的是 `res.text()` 而不是 `res.json()`。
+
 ## 报告问题
 
 - Bug：用 issue 模板，附 dsh 版本（设置页可见）、操作系统、复现步骤、以及 `%USERPROFILE%\.dsh` 里与插件相关的日志行。

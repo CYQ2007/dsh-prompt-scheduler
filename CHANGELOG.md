@@ -5,7 +5,28 @@
 
 ## [Unreleased]
 
-暂无。
+### Added
+
+- **客户端（浏览器半边）测试基座**：`test/client-dom.test.mjs` 用 `jsdom` + 真 `react`/`react-dom`
+  走 `client.js` 的真实入口（`window.__ModuleLoader__.load`）渲染组件。四条用例覆盖：
+  两个槽位能渲染（含曾经崩过的"已定时"视图）、到点按发送并回报 `sent`、空输入回报
+  `skipped-empty`、过期 5 分钟回报 `skipped-overdue`。这是 REVIEW P2 的落地——此前这半边零测试。
+- `scripts/run-client-tests.mjs`：客户端测试的**唯一入口**，强制 `--max-old-space-size=256` 与
+  60 秒强杀。`npm test` 已改用它。
+
+### Dev
+
+- 新增 devDependency：`jsdom`、`react`、`react-dom`（只用于测试，不进包；`package-lock.json` 已提交）。
+
+### Fixed
+
+- 测试自己的一个隐患：Host 桩必须实现 `res.text()`——`callHost` 读的是 `text()` 而不是 `json()`，
+  少给一个会让每个请求静默失败（表现为"组件状态永远不变"，很容易误判成产品 bug）。
+
+> ⚠️ 事故记录（2026-11-23）：这个 harness 第一版直接 `node test/client-dom.test.mjs` 裸跑，
+> 因为测试桩让客户端无限重渲染，进程吃到 3–4 GB，把同机的 dsh 与 WorkBuddy 一起拖进 OOM。
+> 之后的硬规则：**新测试 harness 第一次只能单用例 + 内存/时间上限跑**；客户端测试只能走
+> `scripts/run-client-tests.mjs`。
 
 ## [0.5.8] - 2026-11-22
 

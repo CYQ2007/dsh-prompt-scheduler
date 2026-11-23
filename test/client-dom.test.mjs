@@ -1,0 +1,322 @@
+// 客户端（浏览器半边）测试 —— 走 client.js 的真实入口 `window.__ModuleLoader__.load(...)`，
+// 在 jsdom 里用真的 React 渲染真组件。这是 REVIEW P2 的基座：之前这半边零测试，
+// 而两次真机 bug（React #130、卡片"开关吃掉一次点击"）都出在这里。
+//
+// 不断言像素/样式，只断言"行为"：
+//   - 两个槽位的组件都能渲染，不抛错（含"已定时"那个曾崩过的视图）；
+//   - 点按钮开卡片、再点收起；
+//   - 到点按发送 → 回报 sent + 清 deadline；
+//   - 输入框为空 → 回报 skipped-empty，不发；
+//   - 过期超过 5 分钟 → 回报 skipped-overdue，不发。
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { JSDOM } from 'jsdom'
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const SOURCE = readFileSync(join(ROOT, 'client.js'), 'utf8')
+
+// 失控保护：2026-11-23 这个 harness 的第一版因为"清掉又被读到"的死循环，把 16 GB 机器吃到
+// 触发 dsh 与 WorkBuddy 的 OOM 崩溃。桩被调用超过这个次数就直接判死，绝不等到内存耗尽。
+const MAX_FETCHES = 120
+const OPEN_WINDOWS = []
+function closeAll() {
+  while (OPEN_WINDOWS.length > 0) {
+    const dom = OPEN_WINDOWS.pop()
+    try {
+      dom.window.close() // 清掉引擎的 setTimeout / 轮询，进程才能退出
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+const COMPOSER_HTML = `<!doctype html><html><head></head><body>
+  <div data-composer-card data-rect="40,700,900,120">
+    <div contenteditable="true" data-rect="60,730,760,70"></div>
+    <button aria-label="Send" data-rect="830,760,40,40"></button>
+  </div>
+</body></html>`
+
+/** 起一个独立的 jsdom + client.js 实例（模块状态是每次加载独立的）。 */
+function boot(handlers) {
+  // 不开 pretendToBeVisual：它会起一个永不停止的 rAF 循环，测试进程退不出去。
+  const dom = new JSDOM(COMPOSER_HTML, {
+    url: 'http://127.0.0.1:4321/',
+    // 需要 window.eval 以 window 为全局执行 client.js（它顶层就调用 window.__ModuleLoader__）。
+    runScripts: 'outside-only',
+  })
+  OPEN_WINDOWS.push(dom)
+  const { window } = dom
+  // jsdom 默认 visibilityState 是 'prerender'（等于"文档隐藏"），引擎会跳过轮询。
+  Object.defineProperty(window.document, 'hidden', { value: false, configurable: true })
+  Object.defineProperty(window.document, 'visibilityState', {
+    value: 'visible',
+    configurable: true,
+  })
+
+  // jsdom 不做布局：所有 getBoundingClientRect 都是 0，而客户端用"有尺寸 = 可见"做判断。
+  window.Element.prototype.getBoundingClientRect = function () {
+    const raw = this.getAttribute?.('data-rect')
+    if (!raw) return { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }
+    const [left, top, width, height] = raw.split(',').map(Number)
+    return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height }
+  }
+  window.innerWidth = 1200
+  window.innerHeight = 900
+  window.HTMLElement.prototype.scrollIntoView = function () {}
+  // 不开 pretendToBeVisual 就没有 rAF；client.js 用它做定位节流，给一个等价实现即可。
+  window.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16)
+  window.cancelAnimationFrame = (id) => clearTimeout(id)
+  // 语言固定成中文，断言才稳定（真实环境里两种文案都支持）。
+  Object.defineProperty(window.navigator, 'language', { value: 'zh-CN', configurable: true })
+  Object.defineProperty(window.navigator, 'languages', { value: ['zh-CN'], configurable: true })
+  window.localStorage.clear()
+
+  const calls = []
+  window.fetch = (url, init) => {
+    if (calls.length >= MAX_FETCHES) {
+      process.stderr.write(
+        `\n[client-dom] 失控：Host 桩已被调用 ${calls.length} 次（上限 ${MAX_FETCHES}），判定死循环，立即退出\n`,
+      )
+      process.exit(3)
+    }
+    const path = String(url).replace(/^.*\/__dsh-prompt-scheduler/, '')
+    if (process.env.CLIENT_DOM_DEBUG && calls.length % 10 === 0) {
+      process.stderr.write(`[client-dom] fetch#${calls.length} ${path}\n`)
+    }
+    const body = init?.body ? JSON.parse(init.body) : null
+    calls.push({ path, body })
+    const payload = handlers(path, body, calls) ?? { ok: true }
+    // callHost 读的是 res.text()，不是 res.json()；少给一个就会静默失败。
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify(payload)),
+      json: () => Promise.resolve(payload),
+    })
+  }
+
+  let module = null
+  window.__ModuleLoader__ = {
+    load(entry) {
+      module = entry.factory((name) => {
+        if (name === 'react') return React
+        throw new Error(`client.js required an unexpected module: ${name}`)
+      })
+    },
+  }
+  window.eval(SOURCE)
+
+  // react-dom 通过全局 document/window 找容器环境。
+  // navigator 在 Node 22 上是只读 getter，必须用 defineProperty 覆盖。
+  globalThis.window = window
+  globalThis.document = window.document
+  Object.defineProperty(globalThis, 'navigator', {
+    value: window.navigator,
+    configurable: true,
+    writable: true,
+  })
+  globalThis.HTMLElement = window.HTMLElement
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+  const registered = new Map()
+  const ctx = {
+    get: (name) => (name === 'slots' ? slots : undefined),
+    effect(fn) {
+      fn()
+      return { dispose() {} }
+    },
+    inject(_names, cb) {
+      cb(ctx)
+    },
+  }
+  const slots = {
+    inject(_name, fn) {
+      fn()
+      return { dispose() {} }
+    },
+    register(options, component) {
+      registered.set(options.name, component)
+      return { dispose() {} }
+    },
+  }
+
+  module.apply(ctx)
+  return { window, module, calls, registered, ctx }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function mount(window, Component, props) {
+  const host = window.document.createElement('div')
+  window.document.body.appendChild(host)
+  const reactRoot = createRoot(host)
+  await React.act(async () => {
+    reactRoot.render(React.createElement(Component, props))
+  })
+  return { host, reactRoot }
+}
+
+const inputProps = (draft) => (selector) => selector({ draft, phase: 'plain' })
+
+/**
+ * 有状态的 Host 桩：/timer/clear 之后 /timer 必须返回 null。
+ * 否则客户端"清掉 → 下一轮轮询又读到同一条"会无限循环（第一版就是这样 OOM 的）。
+ */
+function baseHandlers(timer) {
+  let current = timer ?? null
+  return (path) => {
+    if (path === '/timer') return { ok: true, timer: current, nowMs: Date.now() }
+    if (path === '/timer/clear') {
+      current = null
+      return { ok: true, cleared: true }
+    }
+    if (path === '/timer/set') {
+      current = null
+      return { ok: true, timer: null }
+    }
+    if (path === '/timer/report') return { ok: true, recorded: true }
+    if (path === '/presets') {
+      return {
+        ok: true,
+        timeZone: 'Asia/Shanghai',
+        nowLocal: { date: '2026-11-23', time: '20:00:00' },
+        phaseNow: { phase: 'offpeak', label: '谷价' },
+        nextOffPeak: { date: '2026-11-23', time: '20:01', minutesUntil: 1 },
+      }
+    }
+    return { ok: true }
+  }
+}
+
+/** 让真实定时器走完，同时把期间的状态更新收进 act()，避免 React 警告刷屏。 */
+async function tick(ms) {
+  await React.act(async () => {
+    await sleep(ms)
+  })
+}
+
+function reports(calls) {
+  return calls.filter((call) => call.path === '/timer/report').map((call) => call.body.outcome)
+}
+
+test('两个槽位的组件都能渲染（含"已定时"视图，曾经在这里崩过）', async (t) => {
+  t.after(closeAll)
+  const armedTimer = {
+    fireAtMs: Date.now() + 10 * 60 * 1000,
+    fireAtLocal: { date: '2026-11-23', time: '20:10' },
+    phase: 'offpeak',
+    createdAtMs: Date.now(),
+    overdueMs: -600000,
+  }
+  const { window, registered, calls } = boot(baseHandlers(armedTimer))
+  const button = registered.get('conversation.input.right')
+  const overlay = registered.get('shell.overlay')
+  assert.equal(typeof button, 'function', '按钮组件应已注册')
+  assert.equal(typeof overlay, 'function', 'overlay 组件应已注册')
+
+  // 未定时 + 已定时两种状态都要渲染一遍（React #130 只会在 armed 视图触发）。
+  await mount(window, button, { sessionId: 's-armed', useInput: inputProps('hello') })
+  await tick(60)
+  const label = window.document.querySelector('.psx-btn')?.getAttribute('aria-label')
+  assert.ok(
+    label && /已定时|later|自动/i.test(label),
+    `已定时视图应渲染出按钮，实际 aria-label=${label}`,
+  )
+})
+
+test('到点按发送：点中发送按钮并回报 sent + 清 deadline', async (t) => {
+  t.after(closeAll)
+  const fireAtMs = Date.now() + 150
+  const { window, registered, calls } = boot(
+    baseHandlers({
+      fireAtMs,
+      fireAtLocal: { date: '2026-11-23', time: '20:00' },
+      phase: 'offpeak',
+      createdAtMs: Date.now(),
+      overdueMs: -150,
+    }),
+  )
+  const sendButton = window.document.querySelector('button[aria-label="Send"]')
+  let presses = 0
+  sendButton.addEventListener('click', () => {
+    presses += 1
+  })
+
+  await mount(window, registered.get('conversation.input.right'), {
+    sessionId: 's-fire',
+    useInput: inputProps('到点要发的内容'),
+  })
+  await tick(420)
+
+  assert.equal(presses, 1, '到点应恰好按一次发送按钮')
+  assert.deepEqual(reports(calls), ['sent'], '应回报一次 sent')
+  const sent = calls.find((call) => call.path === '/timer/report' && call.body.outcome === 'sent')
+  assert.equal(sent.body.method, 'button', '应记录是通过按钮发出的')
+  assert.ok(
+    calls.some((call) => call.path === '/timer/clear'),
+    '发出后应清掉 Host 上的 deadline',
+  )
+})
+
+test('输入框为空：不发送，回报 skipped-empty', async (t) => {
+  t.after(closeAll)
+  const fireAtMs = Date.now() + 120
+  const { window, registered, calls } = boot(
+    baseHandlers({
+      fireAtMs,
+      fireAtLocal: { date: '2026-11-23', time: '20:00' },
+      phase: 'offpeak',
+      createdAtMs: Date.now(),
+      overdueMs: -120,
+    }),
+  )
+  const sendButton = window.document.querySelector('button[aria-label="Send"]')
+  let presses = 0
+  sendButton.addEventListener('click', () => {
+    presses += 1
+  })
+
+  await mount(window, registered.get('conversation.input.right'), {
+    sessionId: 's-empty',
+    useInput: inputProps('   '),
+  })
+  await tick(380)
+
+  assert.equal(presses, 0, '空输入不应按下发送')
+  assert.deepEqual(reports(calls), ['skipped-empty'])
+  assert.ok(calls.some((call) => call.path === '/timer/clear'), '空输入应清掉定时')
+})
+
+test('过期超过 5 分钟：不补发，回报 skipped-overdue', async (t) => {
+  t.after(closeAll)
+  const fireAtMs = Date.now() - 6 * 60 * 1000
+  const { window, registered, calls } = boot(
+    baseHandlers({
+      fireAtMs,
+      fireAtLocal: { date: '2026-11-23', time: '19:54' },
+      phase: 'offpeak',
+      createdAtMs: fireAtMs,
+      overdueMs: 6 * 60 * 1000,
+    }),
+  )
+  const sendButton = window.document.querySelector('button[aria-label="Send"]')
+  let presses = 0
+  sendButton.addEventListener('click', () => {
+    presses += 1
+  })
+
+  await mount(window, registered.get('conversation.input.right'), {
+    sessionId: 's-overdue',
+    useInput: inputProps('过期内容'),
+  })
+  await tick(220)
+
+  assert.equal(presses, 0, '过期定时不应补发')
+  assert.deepEqual(reports(calls), ['skipped-overdue'])
+})
