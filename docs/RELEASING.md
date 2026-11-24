@@ -9,12 +9,52 @@
   `npm view dsh-prompt-scheduler version`（404 = 可用）。
 - 本地 git 身份已配置（`git config user.name` / `user.email`）。
 - npm 账号**验证过邮箱**（未验证时 `npm publish` 会 403）：npmjs.com → Account → Email 状态 verified。
-- **2FA 与 token 政策**（2026 年现状，见 npmjs.com 首页横幅）：npm 正在收紧"绕过 2FA 的 token"，
-  账号变更类操作 2026-08 起受限、**直接发布 2027-01 起受限**。当前阶段：
-  - 没开 2FA：`npm login` + `npm publish` 仍可用；
-  - 建议尽快在 Account → Security 打开 **TOTP 2FA**（不要只用通行密钥），发布时输一次验证码；
-  - 长期更稳的是 **Trusted Publishing（GitHub Actions OIDC）**：workflow 加 `id-token: write`，
-    在 npm 包设置里绑定仓库与 workflow，之后发布不需要任何 token。首次发布仍要走 CLI。
+
+### 0.1 Trusted Publishing（OIDC，推荐；发布不再需要 token / 2FA）
+
+`release.yml` 的 `publish-npm` job 已经写好，只差 npm 侧一次性登记：
+
+1. 登录 npmjs.com → 打开包页面 `dsh-prompt-scheduler` → **Settings** → **Trusted Publisher** →
+   **GitHub Actions**，填：
+   - Organization or user：`CYQ2007`
+   - Repository：`dsh-prompt-scheduler`
+   - Workflow filename：`release.yml`（只写文件名，不带路径）
+   - Environment：留空
+2. 保存后，**两天内**完成一次成功发布（见 0.2 自检），否则这条信任配置可能失效、需要重配。
+3. 之后发布流程变成：**推 tag → Actions 自动跑测试 → 自动 `npm publish`**，不需要你在浏览器点 2FA。
+
+硬性要求（workflow 里已经处理好）：
+
+| 要求 | 现状 |
+|---|---|
+| npm ≥ 11.5.1（Node 22 自带的是 10.x） | workflow 里 `npm install -g npm@11` |
+| `permissions: id-token: write` | 只在 `publish-npm` job 上 |
+| `package.json` 的 `repository.url` 与 GitHub 仓库一致 | `git+https://github.com/CYQ2007/dsh-prompt-scheduler.git` |
+| **provenance 只对公开仓库生成** | 仓库目前私有，所以 workflow **没有**加 `--provenance`；转公开时同一次提交把它加上（npm 会自动生成"Built and signed on GitHub Actions"） |
+
+### 0.2 OIDC 自检（配好之后做一次）
+
+```powershell
+# 1) 随便发个补丁版（例如 0.6.1），走正常发版流程
+git tag v0.6.1 && git push origin v0.6.1
+# 2) 看 Actions：verify → release → publish-npm 三步都应绿
+# 3) 确认 registry 上有这个版本（workflow 最后一步也会自动等它）
+npm view dsh-prompt-scheduler version
+```
+
+若 Actions 里 `publish-npm` 报 `EOTP`/`403`：多半是 npm 侧登记没保存、workflow 文件名写成了
+`.github/workflows/release.yml`（要写 `release.yml`）、或 `id-token: write` 没加。
+
+### 0.3 兜底：本地手动发布（OIDC 不可用时）
+
+`npm login --registry=https://registry.npmjs.org/` 之后 `npm publish`，浏览器里点一次 2FA。
+注意：
+
+- CLI 登录态的 **2FA 授权链接只活约 2 分钟**，超时会报
+  `404 Not Found - GET https://registry.npmjs.org/-/v1/done?authId=...`（2026-11-23 实际踩过两次）；
+  遇到就重新 `npm publish` 拿新链接，**立刻**在浏览器里确认。
+- 登录 token 会在改过 2FA 设置后失效（`npm whoami` 401）；重新 `npm login` 即可。
+- 长期 token 的"直连发布"2027-01 起会被 npm 限制，所以本地手发只当兜底。
 
 ## 1. 准备版本
 

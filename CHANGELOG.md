@@ -7,6 +7,11 @@
 
 ### Added
 
+- **发版自动化：GitHub Actions + npm Trusted Publishing（OIDC）**。`release.yml` 现在有
+  `publish-npm` job：推 tag → 跑全部检查与测试 → npm 自动发布，**不再需要长期 token，也不再需要
+  人工点 2FA**。它同时校验"tag 与 package.json 版本一致"，并在发布后轮询 registry 确认真的上去了。
+- CI 与 Release 都补上了 `npm ci`（客户端测试依赖 jsdom/react，此前会因缺依赖直接失败）。
+
 - **客户端（浏览器半边）测试基座**：`test/client-dom.test.mjs` 用 `jsdom` + 真 `react`/`react-dom`
   走 `client.js` 的真实入口（`window.__ModuleLoader__.load`）渲染组件。四条用例覆盖：
   两个槽位能渲染（含曾经崩过的"已定时"视图）、到点按发送并回报 `sent`、空输入回报
