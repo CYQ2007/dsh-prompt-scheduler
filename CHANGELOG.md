@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+暂无。
+
+## [0.6.1] - 2026-11-24
+
+发布链路改造，**无运行时逻辑变化**（Host 与浏览器半边的代码与本版 0.6.0 相同）。
+
+### Changed
+
+- 发版改为 **GitHub Actions + npm Trusted Publishing（OIDC）**：推 tag 即自动跑检查 → 发布，
+  不再需要长期 token，也不需要人工点 2FA。workflow 先校验"tag 与 package.json 版本一致"，
+  发布后轮询 registry 确认真的上去了。
+- CI 与 Release 补上 `npm ci`：客户端测试需要 jsdom/react（devDependency），缺依赖会让 CI 直接失败。
+- `--provenance` 暂未开启：npm 只对**公开仓库**生成来源证明，仓库公开的同一次提交里打开。
+
+### Notes
+
+- 本版是 OIDC 链路的第一次真实发布（自检），见 docs/RELEASING.md §0.1 / §0.2。
+
 ### Added
 
 - **发版自动化：GitHub Actions + npm Trusted Publishing（OIDC）**。`release.yml` 现在有
