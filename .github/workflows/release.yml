@@ -18,12 +18,12 @@ jobs:
     name: verify the tagged commit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -51,7 +51,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
@@ -72,14 +72,15 @@ jobs:
       # This is the whole trick: npm exchanges this OIDC identity for a short-lived
       # publish credential, so no long-lived NPM_TOKEN and no interactive 2FA.
       # One-time setup on npmjs.com: package → Settings → Trusted Publisher →
-      # GitHub Actions, owner/repo = CYQ2007/dsh-prompt-scheduler, workflow = release.yml.
+      # GitHub Actions, owner/repo = CYQ2007/dsh-prompt-scheduler, workflow = release.yml,
+      # and "Allow npm publish" checked.
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -108,25 +109,47 @@ jobs:
         env:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
+      # Re-running a release must not fail just because the version is already up:
+      # npm rejects publishing over an existing version, and re-runs are how you recover
+      # from an unrelated step failing.
+      - name: Is this version already on npm?
+        id: published
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "dsh-prompt-scheduler@$version" version >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$version is already on npm - skipping publish (idempotent re-run)"
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # No NODE_AUTH_TOKEN, no `npm login`: npm detects the GitHub OIDC identity and
       # validates it against the trusted publisher configured for this package.
       #
       # --provenance is deliberately NOT passed while the repository is private:
       # npm only generates provenance for public repositories. Turn it on in the same
-      # commit that makes this repo public (see docs/RELEASING.md §0).
+      # commit that makes this repo public (see docs/RELEASING.md §0.1).
       - name: Publish
+        if: steps.published.outputs.already != 'true'
         run: npm publish --access public
 
-      - name: Verify the registry accepted it
+      # `npm publish` exiting 0 already means the registry accepted the version; the
+      # public metadata just propagates on its own schedule (measured: ~4-5 minutes,
+      # once 2 minutes was not enough and turned a successful release red).
+      # So: wait up to 8 minutes for visibility, and if it is still not there, warn
+      # instead of failing - the release itself already succeeded.
+      - name: Wait until the registry serves the new version
+        if: steps.published.outputs.already != 'true'
         run: |
           version=$(node -p "require('./package.json').version")
-          for attempt in 1 2 3 4 5 6; do
-            if npm view "dsh-prompt-scheduler@$version" version >/dev/null 2>&1; then
-              echo "npm has $version"
+          url="https://registry.npmjs.org/dsh-prompt-scheduler/$version"
+          for attempt in $(seq 1 24); do
+            if curl -fsS -H 'Cache-Control: no-cache' "$url" -o /dev/null; then
+              echo "registry serves $version (attempt $attempt)"
               exit 0
             fi
-            echo "attempt $attempt: waiting for npm propagation"
+            echo "attempt $attempt/24: metadata not visible yet"
             sleep 20
           done
-          echo "npm never showed $version"
-          exit 1
+          echo "::warning::npm accepted $version but the public metadata is still propagating after 8 minutes (publish itself succeeded)"
+          exit 0

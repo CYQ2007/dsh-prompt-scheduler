@@ -32,25 +32,21 @@
 | `package.json` 的 `repository.url` 与 GitHub 仓库一致 | `git+https://github.com/CYQ2007/dsh-prompt-scheduler.git` |
 | **provenance 只对公开仓库生成** | 仓库目前私有，所以 workflow **没有**加 `--provenance`；转公开时同一次提交把它加上（npm 会自动生成"Built and signed on GitHub Actions"） |
 
-### 0.2 OIDC 自检 ✅ 已通过（2026-11-24，随 0.6.1）
+### 0.2 OIDC 自检（2026-11-24，随 0.6.1 完成）
 
-第一次真实 OIDC 发布的结果，作为"配置有效"的证据留档：
+第一次真实 OIDC 发布的结果，含一个需要记住的教训：
 
-- tag `v0.6.1`（提交 `a0917c6`）推送后 **无人操作**；
-- 约 4.5 分钟后 registry 出现 0.6.1，tarball 50,784 字节，
-  sha1 `b2577ad506c88b8fd6bd6a5af25c7b6d9ffe4506` 与 registry 文档一致；
-- **关键证据**（registry 自己记的发布者）：
+- tag `v0.6.1`（提交 `a0917c6`）推送后**无人操作**，约 4–5 分钟后 registry 出现 0.6.1；
+- **npm 侧成功**：tarball 50,784 字节、sha1 `b2577ad506c88b8fd6bd6a5af25c7b6d9ffe4506`，
+  registry 的 `_npmUser` 是
+  `{"name":"GitHub Actions","email":"npm-oidc-no-reply@github.com","trustedPublisher":{"id":"github","oidcConfigId":"…"}}`
+  —— 发布者是 GitHub Actions 而不是账号本人，证明走的是 OIDC 信任发布；
+- **但 Actions 那次运行是红的**：红在我自己加的"轮询 registry"步骤（只等 2 分钟，实际传播 4–5 分钟）。
+  即"发布成功、检查器误判"。0.6.2 已修：轮询 8 分钟、走 registry 版本端点 + no-cache、
+  超时降级为 warning（因为 `npm publish` 退出码 0 才是权威信号），并让工作流可重跑（版本已存在则跳过发布）。
 
-  ```json
-  "_npmUser": {
-    "name": "GitHub Actions",
-    "email": "npm-oidc-no-reply@github.com",
-    "trustedPublisher": { "id": "github", "oidcConfigId": "74f76a2e-…" }
-  }
-  ```
-
-  发布者是 GitHub Actions 而不是账号本人，说明走的是 OIDC 信任发布，不是 token。
-- 传播耗时约 4 分半（metadata 比 tarball 略早；脚本已自动轮询）。
+**结论**：以后判断"发版成功没有"看两处 —— registry 上有没有这个版本（权威），以及 Actions 是否绿
+（0.6.2 起才可信）。两者冲突时以 registry 为准。
 
 以下步骤只在换包名/换仓库时才需要重做：
 
