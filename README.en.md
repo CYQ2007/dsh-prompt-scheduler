@@ -30,73 +30,24 @@ and what leaves the composer is **whatever is in it at that moment**.
 
 ## Install
 
-You only need a working DeepSeek Harness (`dsh`) install. No extra Node install, no administrator rights.
+Requires [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`).
 
-### Where commands run
+**In dsh**: **Plugins** → **Add plugin** → enter the package name → **Install** → restart dsh.
 
-Every `powershell` block below runs in a **Windows terminal** (`Win + X` → Terminal / Windows PowerShell),
-not in the dsh chat box. Paste one line at a time and press Enter.
-If `dsh` is not recognised, this machine has no dsh CLI — use option 1, which installs the same thing.
-
-### Option 1 — from the dsh UI (recommended)
-
-1. Open dsh → **Plugins**.
-2. **Add plugin** (top right).
-3. Enter the package name:
-
-   ```
-   dsh-prompt-scheduler
-   ```
-
-4. Leave the install source at its default (mainland China mirror). If a new release is not offered,
-   switch it to the official registry and try again.
-5. Click **Install**, wait for it to finish.
-6. **Quit dsh completely and reopen it** — the Host half registers its routes at startup.
-7. Back in **Plugins**, confirm "Timed send" shows **running**.
-
-The same dialog also accepts two developer sources:
-
-| Source | Enter | What you get |
-|---|---|---|
-| Local directory | `<your checkout, e.g. D:\code\dsh-prompt-scheduler>` | **your working copy**; edits apply after a dsh restart |
-| GitHub repo | `https://github.com/CYQ2007/dsh-prompt-scheduler` | **the latest pushed commit** — not for local uncommitted work |
-
-### Option 2 — command line
-
-Check that `dsh` exists first:
-
-```powershell
-dsh --version
+```
+dsh-prompt-scheduler
 ```
 
-Then (`desktop` is the desktop build's default profile name; `dsh plugin --help` explains how to pick another):
+**Command line** (`desktop` is the desktop build's profile):
 
 ```powershell
-# latest
 dsh plugin --profile desktop add dsh-prompt-scheduler
-
-# pin a version
-dsh plugin --profile desktop add dsh-prompt-scheduler@0.5.7
-
-# local working copy (development)
-dsh plugin --profile desktop add link:"D:\code\dsh-prompt-scheduler"
-
-# uninstall
-dsh plugin --profile desktop remove dsh-prompt-scheduler
 ```
 
-`dsh plugin` forwards its arguments to pnpm inside the profile directory, so `add` / `remove` / `why` all work.
-Restart dsh afterwards.
+Restart dsh afterwards; **Plugins** should list "Timed send" as **running**.
 
-### After installing or upgrading
-
-- [ ] Restart dsh (the Host half only registers `/__dsh-prompt-scheduler` at startup);
-- [ ] Press `Ctrl + R` once so the browser half reloads;
-- [ ] **Plugins** lists "Timed send" as **running**;
-- [ ] The clock button is visible next to send, and `/timer` appears in the command menu;
-- [ ] Arm a 1-minute timer and watch it send — that is the only real acceptance test.
-
-Do not mix install styles: an npm install and a `link:` install replace each other.
+To develop against your checkout: `dsh plugin --profile desktop add link:"<your checkout>"`.
+Registry mirrors, upgrades and uninstall details live in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Use
 

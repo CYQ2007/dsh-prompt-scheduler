@@ -1,24 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
-  <!-- Composer card -->
-  <rect x="64" y="196" width="512" height="72" rx="16" fill="none" stroke="#9aa0a6" stroke-width="2"/>
-  <!-- Draft placeholder lines -->
-  <rect x="92" y="216" width="220" height="8" rx="4" fill="#9aa0a6" opacity="0.55"/>
-  <rect x="92" y="236" width="150" height="8" rx="4" fill="#9aa0a6" opacity="0.3"/>
-  <!-- Clock button beside the send button -->
-  <circle cx="496" cy="232" r="16" fill="none" stroke="#2f6feb" stroke-width="2"/>
-  <path d="M496 224 L496 232 L501 235" fill="none" stroke="#2f6feb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="506" cy="222" r="4" fill="#2f6feb"/>
-  <!-- Send button -->
-  <circle cx="540" cy="232" r="16" fill="#2f6feb"/>
-  <path d="M534 232 L546 232 M541 227 L546 232 L541 237" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Connector from the card to the clock button -->
-  <path d="M395 164 L395 190 L496 190 L496 216" fill="none" stroke="#9aa0a6" stroke-width="2" stroke-dasharray="4 6" opacity="0.6"/>
-  <!-- Armed timer card -->
-  <rect x="300" y="52" width="190" height="112" rx="12" fill="none" stroke="#9aa0a6" stroke-width="2"/>
-  <circle cx="324" cy="78" r="10" fill="none" stroke="#2f6feb" stroke-width="2"/>
-  <path d="M324 72 L324 78 L329 81" fill="none" stroke="#2f6feb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="344" y="72" width="112" height="10" rx="5" fill="#9aa0a6" opacity="0.55"/>
-  <rect x="322" y="100" width="142" height="6" rx="3" fill="#9aa0a6" opacity="0.32"/>
-  <rect x="322" y="114" width="112" height="6" rx="3" fill="#9aa0a6" opacity="0.24"/>
-  <rect x="404" y="132" width="70" height="20" rx="6" fill="#2f6feb" opacity="0.9"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="340" viewBox="0 0 640 340">
+  <!-- 与真实卡片同构：标题行 / 说明 / 谷时·自定义分段 / 日期+时间两个输入 / 状态提示 / 设定按钮
+       文字一律用色块表示（详情页要求图内不含 text，且深浅色主题都要可读）。 -->
+
+  <!-- 卡片 -->
+  <rect x="150" y="26" width="340" height="188" rx="12" fill="#ffffff" stroke="#c9ccd1" stroke-width="1"/>
+  <!-- 标题行：标题 + 关闭 -->
+  <rect x="166" y="42" width="96" height="10" rx="5" fill="#3c4043" opacity="0.75"/>
+  <path d="M466 43 L474 51 M474 43 L466 51" stroke="#9aa0a6" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- 说明两行 -->
+  <rect x="166" y="62" width="292" height="6" rx="3" fill="#9aa0a6" opacity="0.45"/>
+  <rect x="166" y="75" width="228" height="6" rx="3" fill="#9aa0a6" opacity="0.28"/>
+  <!-- 分段控件：谷时 / 自定义（自定义为选中态） -->
+  <rect x="166" y="92" width="120" height="28" rx="8" fill="#f1f3f4"/>
+  <rect x="169" y="95" width="55" height="22" rx="6" fill="#ffffff" stroke="#d5d8dc" stroke-width="0.5"/>
+  <rect x="181" y="103" width="31" height="6" rx="3" fill="#9aa0a6" opacity="0.55"/>
+  <rect x="237" y="103" width="34" height="6" rx="3" fill="#5f6368" opacity="0.8"/>
+  <!-- 日期 + 时间两个输入框 -->
+  <rect x="166" y="128" width="126" height="28" rx="8" fill="#f8f9fa" stroke="#c9ccd1" stroke-width="1"/>
+  <rect x="176" y="139" width="76" height="6" rx="3" fill="#5f6368" opacity="0.55"/>
+  <!-- 日历图标 -->
+  <rect x="268" y="137" width="10" height="10" rx="2" fill="none" stroke="#5f6368" stroke-width="1.2" opacity="0.7"/>
+  <rect x="166" y="128" width="126" height="28" rx="8" fill="none" stroke="#c9ccd1" stroke-width="1"/>
+  <rect x="300" y="128" width="96" height="28" rx="8" fill="#f8f9fa" stroke="#c9ccd1" stroke-width="1"/>
+  <rect x="310" y="139" width="46" height="6" rx="3" fill="#5f6368" opacity="0.55"/>
+  <!-- 时间输入里的时钟图标 -->
+  <circle cx="382" cy="142" r="5" fill="none" stroke="#5f6368" stroke-width="1.2" opacity="0.7"/>
+  <path d="M382 139 L382 142 L384 143.5" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+  <!-- 状态提示：绿点 + 两行说明 -->
+  <circle cx="171" cy="172" r="3" fill="#1e8e3e"/>
+  <rect x="180" y="168" width="68" height="6" rx="3" fill="#9aa0a6" opacity="0.45"/>
+  <rect x="166" y="184" width="150" height="6" rx="3" fill="#9aa0a6" opacity="0.3"/>
+  <rect x="326" y="184" width="132" height="6" rx="3" fill="#9aa0a6" opacity="0.22"/>
+  <!-- 设定按钮（主按钮） -->
+  <rect x="404" y="170" width="70" height="28" rx="8" fill="#2f6feb"/>
+  <rect x="421" y="181" width="36" height="6" rx="3" fill="#ffffff" opacity="0.95"/>
+
+  <!-- 连接线：卡片从输入框右侧的时钟按钮浮出 -->
+  <path d="M470 214 L470 232 L496 232 L496 252" fill="none" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.7"/>
+
+  <!-- 输入框本体 -->
+  <rect x="150" y="252" width="340" height="64" rx="16" fill="#ffffff" stroke="#c9ccd1" stroke-width="1"/>
+  <rect x="168" y="270" width="150" height="7" rx="3.5" fill="#9aa0a6" opacity="0.5"/>
+  <rect x="168" y="285" width="100" height="7" rx="3.5" fill="#9aa0a6" opacity="0.3"/>
+  <!-- 时钟按钮（就在发送按钮左边，与真实布局一致） -->
+  <circle cx="424" cy="284" r="14" fill="none" stroke="#5f6368" stroke-width="1.6"/>
+  <path d="M424 277 L424 284 L429 287" fill="none" stroke="#5f6368" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="433" cy="275" r="3.5" fill="#2f6feb"/>
+  <!-- 发送按钮 -->
+  <circle cx="466" cy="284" r="16" fill="#2f6feb"/>
+  <path d="M459 284 L473 284 M466 277 L473 284 L466 291" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

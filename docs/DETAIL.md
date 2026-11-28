@@ -1,1 +1,1 @@
-![A composer with a clock button beside the send button, and a small card above it showing an armed timer](preview.svg)
+![A clock button sits left of the composer send button; above it a card shows a title, off-peak/custom tabs, date and time inputs, a status line and a confirm button](preview.svg)

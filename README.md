@@ -25,74 +25,24 @@ English: [README.en.md](README.en.md)
 
 ## 安装
 
-前置条件只有一条：**已经装好 DeepSeek Harness（dsh）并能正常打开它的界面**。
-不需要额外装 Node，也不需要管理员权限。
+需要已安装 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）。
 
-### 先搞清一件事：命令在哪里运行
+**在 dsh 里**：左侧 **插件** → 右上 **添加插件** → 填包名 → **安装** → 重启 dsh。
 
-本文档里的 `powershell` 代码块，都在 **Windows 的终端**里运行，**不是在 dsh 的聊天框里**：
-
-- 按 `Win + X` → 选「终端」或「Windows PowerShell」；
-- 一次粘一行、回车执行；
-- 如果提示 `dsh : 无法将"dsh"项识别为...`，说明这台机器没有 `dsh` 命令行——直接用**方式一**（界面安装），效果一样。
-
-### 方式一：在 dsh 界面里装（推荐，不用敲命令）
-
-1. 打开 dsh，点左侧 **插件**；
-2. 右上角 **添加插件**；
-3. 输入框里填包名：
-
-   ```
-   dsh-prompt-scheduler
-   ```
-
-4. 右下角「安装源」保持默认（中国大陆镜像源）；如果刚发了新版本而这里说"已是最新"，把它切到**官方源**再点一次；
-5. 点 **安装**，等它跑完；
-6. **完全退出 dsh 再打开**（Host 半边只在启动时注册路由）；
-7. 回到 **插件** → 找到「定时按发送」→ 确认状态是**运行中**。
-
-同一个对话框还能装另外两种来源（适合开发者）：
-
-| 来源 | 填什么 | 装到的是 |
-|---|---|---|
-| 本地目录 | `<你克隆仓库的目录>`（例：`D:\code\dsh-prompt-scheduler`） | **你本地这份**，改代码后重启 dsh 即生效 |
-| GitHub 仓库 | `https://github.com/CYQ2007/dsh-prompt-scheduler` | **远端仓库最新提交**；本地改了没 push 时别用这条 |
-
-### 方式二：命令行
-
-先确认这台机器有 `dsh` 命令（桌面版通常已经带在 PATH 里）：
-
-```powershell
-dsh --version
+```
+dsh-prompt-scheduler
 ```
 
-有版本号才继续。`desktop` 是桌面版默认的 profile 名，不确定就按 `dsh plugin --help` 的提示取：
+**命令行**（`desktop` 换成你的 profile 名）：
 
 ```powershell
-# 装最新版
 dsh plugin --profile desktop add dsh-prompt-scheduler
-
-# 钉死某个版本（发布记录见 CHANGELOG.md）
-dsh plugin --profile desktop add dsh-prompt-scheduler@0.5.7
-
-# 装本地源码（开发/调试用）
-dsh plugin --profile desktop add link:"D:\code\dsh-prompt-scheduler"
-
-# 卸载
-dsh plugin --profile desktop remove dsh-prompt-scheduler
 ```
 
-> `dsh plugin` 实际是把参数转发给该 profile 目录里的 pnpm，所以 `add` / `remove` / `why` 这些写法都成立。
-> 装完同样要**重启 dsh**。
+装完**重启 dsh**；插件列表里「定时按发送」应为**运行中**。
 
-### 装完 / 升级后的检查清单
-
-- [ ] **重启 dsh** —— Host 半边只在启动时注册 `/__dsh-prompt-scheduler` 路由；
-- [ ] **插件** → 「定时按发送」状态为**运行中**；
-- [ ] 输入框右侧能看到时钟按钮；输入 `/timer` 能看到「定时发送…」这一项；
-- [ ] 设一个 1 分钟的定时，到点自动发出 —— 这是唯一的最终验收。
-
-⚠️ **升级方式不要混**：从 npm 装的和本地目录（`link:`）装的会互相覆盖。开发调试用本地目录，日常使用用 npm 版。
+开发调试可以装本地目录：`dsh plugin --profile desktop add link:"<你的仓库目录>"`。
+换源、升级、卸载等细节见 [CONTRIBUTING.md](CONTRIBUTING.md#安装与升级)。
 
 ## 使用（三步）
 
@@ -223,20 +173,14 @@ test/                 单测（time / peak / host-smoke）
 scripts/              语法检查 / client 静态检查 / 包清单检查
 ```
 
-### 自检
-
-**这一节只给改代码的人**：先把克隆下来的仓库 `cd` 进去（示例路径换成你自己的），需要 Node ≥ 22 与 npm：
+### 开发
 
 ```powershell
-# 换成你克隆仓库的位置
-cd "D:\code\dsh-prompt-scheduler"
-npm run check           # 语法 + client 静态检查（元素当组件这类只会在运行时炸的写法）
-npm run check:manifest  # 包清单 / locale / 详情页 / files 白名单
-npm test                # 7 + 22 + 125 条断言
-npm run pack:dry        # 看会进包的文件
+npm ci                             # 仅测试依赖
+npm run check && npm test          # 语法 / 清单 / 单测 / 客户端测试
 ```
 
-从 npm 安装的用户没有源码目录，**不需要跑这些**。四条命令都不用先 `npm install`——本仓库没有任何运行时依赖。
+改代码、提交与发布约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### 兼容版本
 
