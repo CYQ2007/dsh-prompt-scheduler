@@ -5,7 +5,12 @@
 
 ## [Unreleased]
 
-暂无。
+### Added
+
+- **"打开卡片 / Esc 关闭"回到自动化覆盖**：此前这条用例因 jsdom 里 `PopoverPosition` 无限重渲染被移除；
+  2026-11-28 用独立实验室跑了三个变体（rAF 替身 / 布局替身 / `React.act`）**均未复现**，
+  按稳定写法重写后通过。结论见 `docs/REVIEW.md`「六点五」：测试 harness 问题，不是产品缺陷。
+
 
 ## [0.6.2] - 2026-11-24
 
@@ -44,34 +49,6 @@
 
 - 本版是 OIDC 链路的第一次真实发布（自检），见 docs/RELEASING.md §0.1 / §0.2。
 
-### Added
-
-- **发版自动化：GitHub Actions + npm Trusted Publishing（OIDC）**。`release.yml` 现在有
-  `publish-npm` job：推 tag → 跑全部检查与测试 → npm 自动发布，**不再需要长期 token，也不再需要
-  人工点 2FA**。它同时校验"tag 与 package.json 版本一致"，并在发布后轮询 registry 确认真的上去了。
-- CI 与 Release 都补上了 `npm ci`（客户端测试依赖 jsdom/react，此前会因缺依赖直接失败）。
-
-- **客户端（浏览器半边）测试基座**：`test/client-dom.test.mjs` 用 `jsdom` + 真 `react`/`react-dom`
-  走 `client.js` 的真实入口（`window.__ModuleLoader__.load`）渲染组件。四条用例覆盖：
-  两个槽位能渲染（含曾经崩过的"已定时"视图）、到点按发送并回报 `sent`、空输入回报
-  `skipped-empty`、过期 5 分钟回报 `skipped-overdue`。这是 REVIEW P2 的落地——此前这半边零测试。
-- `scripts/run-client-tests.mjs`：客户端测试的**唯一入口**，强制 `--max-old-space-size=256` 与
-  60 秒强杀。`npm test` 已改用它。
-
-### Dev
-
-- 新增 devDependency：`jsdom`、`react`、`react-dom`（只用于测试，不进包；`package-lock.json` 已提交）。
-
-### Fixed
-
-- 测试自己的一个隐患：Host 桩必须实现 `res.text()`——`callHost` 读的是 `text()` 而不是 `json()`，
-  少给一个会让每个请求静默失败（表现为"组件状态永远不变"，很容易误判成产品 bug）。
-
-> ⚠️ 事故记录（2026-11-23）：这个 harness 第一版直接 `node test/client-dom.test.mjs` 裸跑，
-> 因为测试桩让客户端无限重渲染，进程吃到 3–4 GB，把同机的 dsh 与 WorkBuddy 一起拖进 OOM。
-> 之后的硬规则：**新测试 harness 第一次只能单用例 + 内存/时间上限跑**；客户端测试只能走
-> `scripts/run-client-tests.mjs`。
-
 ## [0.6.0] - 2026-11-23
 
 **破坏性变更**：HTTP 接口从 8 个路径收敛到 6 个。只影响直接调接口的脚本/插件；装插件用的用户无感。
@@ -105,6 +82,19 @@
 ### 测试
 
 `host-smoke` 125 → 128 条：新增 `/snapshot` 的 `target` 断言、旧路径 `410` 断言。
+
+### 测试基建（随本版进入仓库）
+
+- **客户端（浏览器半边）测试基座**：`test/client-dom.test.mjs` 用 `jsdom` + 真 `react`/`react-dom`
+  走 `client.js` 的真实入口（`window.__ModuleLoader__.load`）渲染组件，覆盖：两个槽位能渲染
+  （含曾经崩过的"已定时"视图）、到点按发送回报 `sent`、空输入 `skipped-empty`、过期 `skipped-overdue`。
+- `scripts/run-client-tests.mjs`：客户端测试的**唯一入口**，强制 `--max-old-space-size=256` 与 60 秒强杀。
+- 测试用 devDependency：`jsdom`、`react`、`react-dom`（只用于测试，不进包；`package-lock.json` 已提交）。
+- 修掉一个测试自身的坑：Host 桩必须实现 `res.text()`——`callHost` 读 `text()` 而不是 `json()`，
+  少给一个会让每个请求静默失败（表现像"插件状态永远不变"）。
+
+> ⚠️ 事故记录（2026-11-23）：该 harness 第一版曾直接裸跑，测试桩让客户端无限重渲染，进程吃到 3–4 GB，
+> 把同机的 dsh 与 WorkBuddy 一起拖进 OOM。之后的硬规则见 CONTRIBUTING「测试的运行纪律」。
 
 ## [0.5.8] - 2026-11-22
 

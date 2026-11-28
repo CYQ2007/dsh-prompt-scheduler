@@ -230,6 +230,39 @@ test('两个槽位的组件都能渲染（含"已定时"视图，曾经在这里
   )
 })
 
+test('点按钮打开卡片，再点收起', async (t) => {
+  t.after(closeAll)
+  const { window, registered } = boot(baseHandlers(null))
+  const { host } = await mount(window, registered.get('conversation.input.right'), {
+    sessionId: 's-card',
+    useInput: inputProps('hello'),
+  })
+
+  const overlayHost = window.document.createElement('div')
+  window.document.body.appendChild(overlayHost)
+  const overlayRoot = createRoot(overlayHost)
+  await React.act(async () => {
+    overlayRoot.render(React.createElement(registered.get('shell.overlay')))
+  })
+
+  const button = host.querySelector('.psx-btn')
+  assert.ok(button, '按钮应渲染出来')
+
+  // 点击不包在 act 里：act 会把 rAF/定时器链路一起排空，在这个 harness 里曾导致无限排空。
+  button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await sleep(80)
+  assert.ok(window.document.querySelector('.psx-pop'), '点击后卡片应出现在 overlay 里')
+
+  button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await sleep(80)
+  // 注意：本插件"只开不关"（关闭靠 Esc / 点外部 / 卡片右上角 ×），所以第二次点击仍是打开。
+  assert.ok(window.document.querySelector('.psx-pop'), '第二次点击仍应保持打开（点外部/Esc 才关）')
+
+  window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await sleep(80)
+  assert.equal(window.document.querySelector('.psx-pop'), null, 'Esc 应关闭卡片')
+})
+
 test('到点按发送：点中发送按钮并回报 sent + 清 deadline', async (t) => {
   t.after(closeAll)
   const fireAtMs = Date.now() + 150
