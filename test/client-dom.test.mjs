@@ -263,6 +263,63 @@ test('点按钮打开卡片，再点收起', async (t) => {
   assert.equal(window.document.querySelector('.psx-pop'), null, 'Esc 应关闭卡片')
 })
 
+test('自定义模式：月历选日期、滚轮选时间', async (t) => {
+  t.after(closeAll)
+  const { window, registered } = boot(baseHandlers(null))
+  const { host } = await mount(window, registered.get('conversation.input.right'), {
+    sessionId: 's-pick',
+    useInput: inputProps('hello'),
+  })
+
+  const overlayHost = window.document.createElement('div')
+  window.document.body.appendChild(overlayHost)
+  const overlayRoot = createRoot(overlayHost)
+  await React.act(async () => {
+    overlayRoot.render(React.createElement(registered.get('shell.overlay')))
+  })
+
+  const click = (node) => node.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  click(host.querySelector('.psx-btn'))
+  await sleep(80)
+  assert.ok(window.document.querySelector('.psx-pop'), '卡片应打开')
+
+  // 切到「自定义」
+  const tabs = window.document.querySelectorAll('.psx-seg > button')
+  assert.equal(tabs.length, 2)
+  click(tabs[1])
+  await sleep(60)
+  const fields = () => window.document.querySelectorAll('.psx-field')
+  assert.equal(fields().length, 2, '应有两个字段：日期 / 时间')
+
+  // 日期：打开月历、选一天、自动收起
+  click(fields()[0])
+  await sleep(60)
+  const days = window.document.querySelectorAll('.psx-cal-day')
+  assert.ok(days.length >= 28, '月历应渲染整月日期，实际 ' + days.length)
+  click(days[3])
+  await sleep(60)
+  assert.equal(window.document.querySelectorAll('.psx-cal-day').length, 0, '选完日期应收起月历')
+  assert.match(fields()[0].textContent, /\d{4}\/\d{1,2}\/\d{1,2}/, '字段应显示 YYYY/MM/DD')
+
+  // 时间：两列滚轮 24 / 60，选值后「确定」
+  click(fields()[1])
+  await sleep(60)
+  const wheel = window.document.querySelector('.psx-wheel')
+  assert.ok(wheel, '应出现时间滚轮')
+  const columns = wheel.querySelectorAll('.psx-wheel-col')
+  assert.equal(columns[0].querySelectorAll('.psx-wheel-item').length, 24, '小时列应有 24 项')
+  assert.equal(columns[1].querySelectorAll('.psx-wheel-item').length, 60, '分钟列应有 60 项')
+  click(columns[0].querySelectorAll('.psx-wheel-item')[7])
+  click(columns[1].querySelectorAll('.psx-wheel-item')[5])
+  await sleep(40)
+  const confirm = wheel.parentElement.querySelector('.psx-wheel-foot .psx-btn-primary')
+  assert.ok(confirm, '应有确定按钮')
+  click(confirm)
+  await sleep(60)
+  assert.equal(window.document.querySelector('.psx-wheel'), null, '确定后应收起滚轮')
+  assert.match(fields()[1].textContent, /\d{2}:\d{2}/, '字段应显示 HH:MM')
+})
+
 test('到点按发送：点中发送按钮并回报 sent + 清 deadline', async (t) => {
   t.after(closeAll)
   const fireAtMs = Date.now() + 150

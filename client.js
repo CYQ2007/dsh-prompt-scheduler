@@ -75,6 +75,16 @@ window.__ModuleLoader__.load({
         commandTimerDesc: '到点替你按下发送',
         commandTimerOff: '取消定时发送',
         commandTimerOffDesc: '撤销当前的定时发送',
+        minute: ' 分钟',
+        hour: ' 小时',
+        day: ' 天',
+        gapLeft: '（',
+        gapRight: '后）',
+        pickDate: '选择日期',
+        pickTime: '选择时间',
+        confirmPick: '确定',
+        prevMonth: '上一月',
+        nextMonth: '下一月',
       },
       en: {
         button: 'Send later',
@@ -119,6 +129,16 @@ window.__ModuleLoader__.load({
         commandTimerDesc: 'Press send for you at a set time',
         commandTimerOff: 'Cancel scheduled send',
         commandTimerOffDesc: 'Drop the armed timer',
+        minute: ' min',
+        hour: ' h',
+        day: ' d',
+        gapLeft: ' (',
+        gapRight: ')',
+        pickDate: 'Pick a date',
+        pickTime: 'Pick a time',
+        confirmPick: 'Done',
+        prevMonth: 'Previous month',
+        nextMonth: 'Next month',
       },
     }
 
@@ -144,7 +164,30 @@ window.__ModuleLoader__.load({
       '.psx-seg>button[aria-selected="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-soft,0 1px 2px rgba(0,0,0,.06))}' +
       '.psx-input{box-sizing:border-box;height:28px;padding:0 6px;border:0.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;outline:none;color-scheme:light dark}' +
       '.psx-input:focus{border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}.psx-input{transition:border-color var(--ds-transition-duration,.15s) var(--ds-ease-in-out,ease)}' +
-      '.psx-date{width:126px}.psx-time{width:96px}' +
+      '.psx-field{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:0.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;font-variant-numeric:tabular-nums;transition:border-color var(--ds-transition-duration,.15s) var(--ds-ease-in-out,ease),background-color var(--ds-transition-duration,.15s) var(--ds-ease-in-out,ease)}' +
+      '@media (hover: hover){.psx-field:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}}' +
+      '.psx-field[data-open="true"]{border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}' +
+      '.psx-field>svg{opacity:.7;flex:none}' +
+      '.psx-panel{margin-top:6px;padding:8px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,10px);background:var(--dsw-alias-bg-layer-1)}' +
+      '.psx-cal-head{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px}' +
+      '.psx-cal-label{font-size:12px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-primary)}' +
+      '.psx-cal-nav{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:13px;line-height:1}' +
+      '@media (hover: hover){.psx-cal-nav:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}}' +
+      '.psx-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}' +
+      '.psx-cal-wd{display:grid;place-items:center;height:20px;font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}' +
+      '.psx-cal-day{height:26px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1;cursor:pointer;font-variant-numeric:tabular-nums}' +
+      '@media (hover: hover){.psx-cal-day:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}}' +
+      '.psx-cal-day[aria-selected="true"]{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}' +
+      '.psx-cal-day[data-today="true"]{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}' +
+      '.psx-wheel{display:flex;gap:8px;height:112px;position:relative}' +
+      '.psx-wheel::before,.psx-wheel::after{content:"";position:absolute;left:0;right:0;height:40px;pointer-events:none;z-index:1}' +
+      '.psx-wheel::before{top:0;background:linear-gradient(color-mix(in srgb,var(--dsw-alias-bg-layer-1) 85%,transparent),var(--dsw-alias-bg-layer-1))}' +
+      '.psx-wheel::after{bottom:0;background:linear-gradient(var(--dsw-alias-bg-layer-1),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 85%,transparent))}' +
+      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:40px 0;position:relative}' +
+      '.psx-wheel-col::-webkit-scrollbar{display:none}' +
+      '.psx-wheel-item{display:grid;place-items:center;height:32px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;scroll-snap-align:center;font-variant-numeric:tabular-nums;width:100%}' +
+      '.psx-wheel-item[aria-selected="true"]{color:var(--dsw-alias-label-primary);font-weight:600}' +
+      '.psx-wheel-foot{display:flex;justify-content:flex-end;margin-top:6px}' +
       '.psx-chip{display:inline-flex;align-items:center;padding:1px 7px;border:0;border-radius:999px;font-size:11px;line-height:16px;font-weight:500;white-space:nowrap}' +
       '.psx-chip.ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent)}' +
       '.psx-chip.warn{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent)}' +
@@ -164,7 +207,7 @@ window.__ModuleLoader__.load({
       '@media (prefers-reduced-motion: reduce){.psx-btn,.psx-iconbtn,.psx-btn-ghost,.psx-btn-primary{transition:none}.psx-card{animation:none}}' +
       // Touch layouts: dsh's responsive rules put a 16px floor on text fields
       // under a coarse pointer (iOS focus zoom) and keep tap targets generous.
-      '@media (pointer: coarse){.psx-card{width:min(340px,calc(100vw - 20px));max-height:min(58vh,460px);padding:14px}.psx-input{height:40px;font-size:16px}.psx-date{width:150px}.psx-time{width:118px}.psx-btn-primary,.psx-btn-ghost{height:40px;padding:0 16px;font-size:14px}.psx-seg>button{height:36px;font-size:13px}.psx-iconbtn{width:36px;height:36px}}'
+      '@media (pointer: coarse){.psx-card{width:min(340px,calc(100vw - 20px));max-height:min(58vh,460px);padding:14px}.psx-input{height:40px;font-size:16px}.psx-field{height:40px;padding:0 12px;font-size:14px}.psx-cal-day{height:34px;font-size:14px}.psx-btn-primary,.psx-btn-ghost{height:40px;padding:0 16px;font-size:14px}.psx-seg>button{height:36px;font-size:13px}.psx-iconbtn{width:36px;height:36px}}'
 
     // ---------------------------------------------------------------- plugin context
     var pluginCtx = null
@@ -297,7 +340,7 @@ window.__ModuleLoader__.load({
       if (m < 60) return m + d.minute
       var hours = Math.floor(m / 60)
       var rest = m % 60
-      if (hours < 24) return d.after === '' ? (hours + d.hour + (rest ? rest + d.minute : '')) : (hours + ' ' + d.hour + (rest ? ' ' + rest + d.minute : ''))
+      if (hours < 24) return hours + d.hour + (rest ? ' ' + rest + d.minute : '')
       return Math.floor(hours / 24) + d.day
     }
     function displayWhen(date, time) { return String(date || '') + ' ' + shortClock(time) }
@@ -327,6 +370,12 @@ window.__ModuleLoader__.load({
         h('circle', { cx: 8, cy: 8.6, r: 5.4, stroke: 'currentColor', strokeWidth: 1.4 }),
         h('path', { d: 'M8 5.6v3.1l2.3 1.5', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
         h('path', { d: 'M5.7 3.1 4.6 1.9M10.3 3.1l1.1-1.2', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' })
+      )
+    }
+    function CalendarIcon(size) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+        h('rect', { x: 2.6, y: 3.6, width: 10.8, height: 9.8, rx: 2, stroke: 'currentColor', 'stroke-width': 1.3 }),
+        h('path', { d: 'M2.6 6.6 H13.4 M5.6 2.6 V4.6 M10.4 2.6 V4.6', stroke: 'currentColor', 'stroke-width': 1.3, 'stroke-linecap': 'round' })
       )
     }
     function CloseIcon() {
@@ -780,6 +829,149 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ---------------------------------------------------------------- date / time pickers
+    // 原生 <input type="date"/"time"> 的弹层由浏览器绘制，圆角与密度和 dsh 不一致；
+    // 这里自绘：日期=月历网格，时间=两列 scroll-snap 滚轮，样式全部走 dsh token。
+    var WHEEL_ITEM = 32
+
+    function pad2s(n) { return (n < 10 ? '0' : '') + n }
+
+    function ymdParts(text) {
+      var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(text || ''))
+      if (!m) return null
+      return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) }
+    }
+    function ymdText(y, m, d) { return y + '-' + pad2s(m) + '-' + pad2s(d) }
+    function monthDays(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate() }
+    function monthFirstWeekday(y, m) { return new Date(Date.UTC(y, m - 1, 1)).getUTCDay() }
+    function localYmd(now) {
+      return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() }
+    }
+    function intlLocale(lang) { return lang === 'zh' ? 'zh-CN' : 'en-US' }
+    function displayDateText(value) { return String(value || '').replace(/-/g, '/') }
+
+    function useEscape(onClose) {
+      React.useEffect(function () {
+        function onKey(event) {
+          if (event.key !== 'Escape') return
+          event.stopPropagation()
+          onClose()
+        }
+        document.addEventListener('keydown', onKey, true)
+        return function () { document.removeEventListener('keydown', onKey, true) }
+      }, [])
+    }
+
+    function CalendarPicker(props) {
+      var t = props.t
+      var lang = props.lang
+      var selected = ymdParts(props.value)
+      var start = selected || localYmd(new Date())
+      var [view, setView] = React.useState({ y: start.y, m: start.m })
+      var today = localYmd(new Date())
+      useEscape(props.onClose)
+
+      var weekdayFmt = React.useMemo(function () {
+        return new Intl.DateTimeFormat(intlLocale(lang), { weekday: 'narrow' })
+      }, [lang])
+      var monthFmt = React.useMemo(function () {
+        return new Intl.DateTimeFormat(intlLocale(lang), { year: 'numeric', month: 'long' })
+      }, [lang])
+
+      var firstWeekday = monthFirstWeekday(view.y, view.m)
+      var total = monthDays(view.y, view.m)
+      var cells = []
+      for (var i = 0; i < firstWeekday; i += 1) cells.push(null)
+      for (var day = 1; day <= total; day += 1) cells.push(day)
+
+      function shift(delta) {
+        var m = view.m + delta
+        var y = view.y
+        if (m < 1) { m = 12; y -= 1 } else if (m > 12) { m = 1; y += 1 }
+        setView({ y: y, m: m })
+      }
+
+      return h('div', { className: 'psx-panel', role: 'dialog', 'aria-label': t('pickDate') },
+        h('div', { className: 'psx-cal-head' },
+          h('button', { type: 'button', className: 'psx-cal-nav', 'aria-label': t('prevMonth'), onClick: function () { shift(-1) } }, '\u2039'),
+          h('span', { className: 'psx-cal-label' }, monthFmt.format(new Date(Date.UTC(view.y, view.m - 1, 1)))),
+          h('button', { type: 'button', className: 'psx-cal-nav', 'aria-label': t('nextMonth'), onClick: function () { shift(1) } }, '\u203a')
+        ),
+        h('div', { className: 'psx-cal-grid' },
+          [0, 1, 2, 3, 4, 5, 6].map(function (index) {
+            return h('span', { key: 'wd' + index, className: 'psx-cal-wd' },
+              weekdayFmt.format(new Date(Date.UTC(2024, 0, 7 + index))))
+          })
+        ),
+        h('div', { className: 'psx-cal-grid' },
+          cells.map(function (value, index) {
+            if (!value) return h('span', { key: 'blank' + index })
+            var text = ymdText(view.y, view.m, value)
+            var isSelected = selected && selected.y === view.y && selected.m === view.m && selected.d === value
+            var isToday = today.y === view.y && today.m === view.m && today.d === value
+            return h('button', {
+              key: text,
+              type: 'button',
+              className: 'psx-cal-day',
+              'aria-selected': isSelected ? 'true' : 'false',
+              'data-today': isToday ? 'true' : 'false',
+              onClick: function () { props.onPick(text) },
+            }, String(value))
+          })
+        )
+      )
+    }
+
+    function WheelPicker(props) {
+      var t = props.t
+      var current = /^(\d{1,2}):(\d{2})/.exec(String(props.value || '')) || []
+      var initialHour = current[1] === undefined ? 0 : Number(current[1])
+      var initialMinute = current[2] === undefined ? 0 : Number(current[2])
+      var [hour, setHour] = React.useState(initialHour)
+      var [minute, setMinute] = React.useState(initialMinute)
+      var hourRef = React.useRef(null)
+      var minuteRef = React.useRef(null)
+      useEscape(props.onClose)
+
+      React.useEffect(function () {
+        if (hourRef.current) hourRef.current.scrollTop = initialHour * WHEEL_ITEM
+        if (minuteRef.current) minuteRef.current.scrollTop = initialMinute * WHEEL_ITEM
+      }, [])
+
+      function column(values, selectedValue, onSelect, ref) {
+        return h('div', { className: 'psx-wheel-col', ref: ref },
+          values.map(function (value) {
+            return h('button', {
+              key: value,
+              type: 'button',
+              className: 'psx-wheel-item',
+              'aria-selected': value === selectedValue ? 'true' : 'false',
+              onClick: function () { onSelect(value) },
+            }, pad2s(value))
+          })
+        )
+      }
+
+      var hours = []
+      for (var hi = 0; hi < 24; hi += 1) hours.push(hi)
+      var minutes = []
+      for (var mi = 0; mi < 60; mi += 1) minutes.push(mi)
+
+      return h('div', { className: 'psx-panel', role: 'dialog', 'aria-label': t('pickTime') },
+        h('div', { className: 'psx-wheel' },
+          column(hours, hour, setHour, hourRef),
+          column(minutes, minute, setMinute, minuteRef)
+        ),
+        h('div', { className: 'psx-wheel-foot' },
+          h('button', {
+            type: 'button',
+            className: 'psx-btn-primary',
+            onClick: function () { props.onPick(pad2s(hour) + ':' + pad2s(minute)) },
+          }, t('confirmPick'))
+        )
+      )
+    }
+
     function ScheduleCard() {
       var t = useT()
       var state = useStore()
@@ -793,6 +985,8 @@ window.__ModuleLoader__.load({
       var [loading, setLoading] = React.useState(true)
       var [error, setError] = React.useState('')
       var [ok, setOk] = React.useState('')
+      var [picker, setPicker] = React.useState('')
+      var lang = useLang()
       var cardRef = React.useRef(null)
 
       var timer = state.timer
@@ -933,7 +1127,7 @@ window.__ModuleLoader__.load({
           } else if (nextOffpeak) {
             detail.push(h('p', { key: 'next', className: 'psx-muted', style: { margin: 0 } },
               t('nextOffpeak') + ' ' + displayWhen(nextOffpeak.date, nextOffpeak.time) +
-              (nextOffpeak.minutesUntil > 0 ? '（' + humanGap(nextOffpeak.minutesUntil) + t('after') + '）' : '')))
+              (nextOffpeak.minutesUntil > 0 ? t('gapLeft') + humanGap(nextOffpeak.minutesUntil) + t('gapRight') : '')))
           }
         } else if (customPhase) {
           if (customPast) detail.push(h('p', { key: 'past', className: 'psx-msg err', style: { margin: 0 } }, t('invalidFuture')))
@@ -955,6 +1149,9 @@ window.__ModuleLoader__.load({
         ? h('span', { className: phaseChipClass(customPhase.phase) }, phaseLabel(t, customPhase.phase))
         : null
 
+      var displayDate = date || (nextOffpeak ? String(nextOffpeak.date || '') : '')
+      var displayTime = time || (nextOffpeak ? shortClock(nextOffpeak.time) : '')
+
       var editorBody = editing
         ? [
             h('div', { key: 'seg', className: 'psx-row' },
@@ -965,10 +1162,51 @@ window.__ModuleLoader__.load({
             ),
             mode === 'custom'
               ? h('div', { key: 'custom', className: 'psx-row' },
-                  h('input', { className: 'psx-input psx-date', type: 'date', value: date, 'aria-label': t('customHint'), onChange: function (e) { setDate(e.target.value); setError(''); setOk('') } }),
-                  h('input', { className: 'psx-input psx-time', type: 'time', value: time, 'aria-label': t('customHint'), onChange: function (e) { setTime(e.target.value); setError(''); setOk('') } }),
+                  h('button', {
+                    type: 'button',
+                    className: 'psx-field',
+                    'data-open': String(picker === 'date'),
+                    'aria-haspopup': 'dialog',
+                    'aria-expanded': String(picker === 'date'),
+                    'aria-label': t('pickDate'),
+                    onClick: function () { setPicker(picker === 'date' ? '' : 'date') },
+                  },
+                    CalendarIcon(12),
+                    h('span', null, displayDate ? displayDateText(displayDate) : t('pickDate'))
+                  ),
+                  h('button', {
+                    type: 'button',
+                    className: 'psx-field',
+                    'data-open': String(picker === 'time'),
+                    'aria-haspopup': 'dialog',
+                    'aria-expanded': String(picker === 'time'),
+                    'aria-label': t('pickTime'),
+                    onClick: function () { setPicker(picker === 'time' ? '' : 'time') },
+                  },
+                    ClockIcon(12),
+                    h('span', null, displayTime ? shortClock(displayTime) : t('pickTime'))
+                  ),
                   chip
                 )
+              : null,
+            mode === 'custom' && picker === 'date'
+              ? h(CalendarPicker, {
+                  key: 'calendar',
+                  t: t,
+                  lang: lang,
+                  value: displayDate,
+                  onPick: function (value) { setDate(value); setPicker(''); setError(''); setOk('') },
+                  onClose: function () { setPicker('') },
+                })
+              : null,
+            mode === 'custom' && picker === 'time'
+              ? h(WheelPicker, {
+                  key: 'wheel',
+                  t: t,
+                  value: displayTime,
+                  onPick: function (value) { setTime(value); setPicker(''); setError(''); setOk('') },
+                  onClose: function () { setPicker('') },
+                })
               : null,
           ]
         : []

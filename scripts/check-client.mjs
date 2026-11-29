@@ -50,6 +50,21 @@ for (const needle of [
   if (!text.includes(needle)) fail(`client.js 里缺少必需符号 "${needle}"`)
 }
 
+// 2.5) 不许声明 h / React 之类会遮蔽短别名的变量（2026-11-28：for (var h = 0; ...) 遮蔽了
+//      const h = React.createElement，运行到选时间的滚轮时才炸成 "h is not a function"）。
+const aliasLine = /^\s*(?:var|let|const)\s+h\s*=\s*React\.createElement\b/m
+const offending = text
+  .split('\n')
+  .map((line, index) => ({ line, index }))
+  .filter((item) => /(?:var|let|const)\s+h\s*=/.test(item.line) && !aliasLine.test(item.line))
+if (offending.length > 0) {
+  fail(
+    'client.js 里声明了名为 h 的变量（会遮蔽 React.createElement 的短别名），第 ' +
+      offending.map((item) => item.index + 1).join('、') +
+      ' 行',
+  )
+}
+
 // 3) 轮询必须是自适应的 setTimeout 链：setInterval 会把节奏锁死成固定间隔
 //    （历史问题：5 秒无条件轮询 = 720 次/小时）。要改回固定轮询，请连同这条规则一起改。
 if (/\bsetInterval\s*\(/.test(text)) {
