@@ -67,6 +67,12 @@ const requiredFiles = [
   'locale/en.json',
   'README.md',
   'README.en.md',
+  'CONTRIBUTING.md',
+  'CONTRIBUTING.en.md',
+  'CODE_OF_CONDUCT.md',
+  'SECURITY.md',
+  'docs/MAINTAINING.md',
+  'docs/MOBILE.md',
   'LICENSE',
   'CHANGELOG.md',
 ]

@@ -1,74 +1,63 @@
 name: Bug report
-description: 报告一个可复现的问题 / Report a reproducible problem
-title: '[bug] '
-labels: ['bug']
+description: Something behaves differently from what the documentation says.
+labels: ['bug', 'needs-triage']
 body:
   - type: markdown
     attributes:
       value: |
-        请先确认：插件已启用、页面已刷新（Ctrl+R）、`npm test` 在本机是通过的。
-        安全问题请不要走 issue，见 SECURITY.md。
+        Thanks for the report. Before filing, please check:
 
-  - type: input
-    id: dsh-version
+        - the README section **边界 / Limits** — "empty composer", "overdue", "manual send first",
+          "page closed" are all *by design* and are not bugs;
+        - the **event log** (`%USERPROFILE%\.dsh\storages\prompt-scheduler\events.log`) — it usually
+          says exactly what happened (`sent`, `skipped-empty`, `press-failed`, …).
+
+        Never paste API keys, tokens or private conversation text here.
+  - type: textarea
+    id: what-happened
     attributes:
-      label: dsh 版本
-      description: 设置页可见；或 `dsh --version`
-      placeholder: 0.2.1-rc.5
+      label: What happened
+      description: What you did, what you expected, what actually happened.
+      placeholder: |
+        1. set a 1-minute timer
+        2. waited
+        3. expected the message to be sent; the card stayed on "armed"
     validations:
       required: true
-
+  - type: textarea
+    id: event-log
+    attributes:
+      label: Event log (last ~20 lines)
+      description: '`Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 20`'
+      render: json
+    validations:
+      required: false
   - type: input
     id: plugin-version
     attributes:
-      label: 插件版本
-      placeholder: 0.1.0
+      label: Plugin version
+      description: Shown in **Plugins**, or `npm view dsh-prompt-scheduler version`
     validations:
       required: true
-
-  - type: dropdown
+  - type: input
+    id: dsh-version
+    attributes:
+      label: dsh version
+      description: Shown in dsh **Settings** (e.g. 0.2.2-rc.5)
+    validations:
+      required: true
+  - type: input
     id: os
     attributes:
-      label: 操作系统
-      options:
-        - Windows 11
-        - Windows 10
-        - macOS
-        - Linux
-        - 其他（在描述里写明）
+      label: OS and dsh surface
+      description: e.g. Windows 11 24H2, dsh desktop / dsh web in Chrome / dsh mobile
     validations:
       required: true
-
   - type: textarea
-    id: steps
+    id: console
     attributes:
-      label: 复现步骤
-      description: 从打开会话开始，一步一步写；能稳定复现的关键操作请写全
-      placeholder: |
-        1. 在输入框输入一段文字
-        2. 点击闹钟图标
-        3. 选择「谷时」并点「定时发送」
-        4. ……
+      label: Console output (optional)
+      description: 'Open DevTools and run `__psxPromptSchedulerDebug()` — it prints timer/open/firing/anchor state.'
+      render: text
     validations:
-      required: true
-
-  - type: textarea
-    id: expected
-    attributes:
-      label: 期望结果
-    validations:
-      required: true
-
-  - type: textarea
-    id: actual
-    attributes:
-      label: 实际结果
-      description: 有报错就贴原文；界面问题可以贴截图（拖进输入框即可）
-    validations:
-      required: true
-
-  - type: textarea
-    id: extra
-    attributes:
-      label: 其他信息（可选）
-      description: 是否装了 cost-meter、是否改过插件 config、是否在自定义时间下出现
+      required: false

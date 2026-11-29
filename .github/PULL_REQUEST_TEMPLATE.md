@@ -1,24 +1,22 @@
-## 改了什么
+## What and why
 
-<!-- 一两句话说清这个 PR 解决的问题；关联的 issue 用 "Closes #12" 关掉 -->
+<!-- One paragraph: what changes, and the concrete situation it fixes. -->
 
-## 怎么验证的
+## How it was verified
 
-<!-- 本地跑过什么；手动验证的步骤；截图/录屏更好 -->
+- [ ] `npm run check && npm test` passes locally
+- [ ] Behaviour checked in a real dsh window (page reloaded for client changes, bundle re-enabled for Host changes)
+- [ ] If the UI changed: checked both light and dark theme, and both zh and en (`npm run check` includes the i18n parity check)
 
-- [ ] `npm run check`
-- [ ] `npm run check:manifest`
-- [ ] `npm test`
-- [ ] 在真实 dsh 里装过并手动点过一遍
+## Compatibility
 
-## 影响面
+<!-- Tick what applies. -->
 
-- [ ] 只改文档/注释
-- [ ] 改了 `client.js`（浏览器端，需要刷新页面生效）
-- [ ] 改了 Host 半边（`index.js` / `lib/*.js`，需要重载插件生效）
-- [ ] 改了 HTTP 接口或 `prompt_schedule` 工具参数（破坏性，README/ARCHITECTURE 已同步）
-- [ ] 改了峰谷判定（必须有对应测试）
+- [ ] No HTTP route / tool parameter / config key changes
+- [ ] HTTP routes changed → README route table and docs/ARCHITECTURE.md updated
+- [ ] Tool parameters changed → description and the `send_timer` section updated
+- [ ] Behaviour that users will notice → CHANGELOG entry written
 
-## 备注
+## Notes for the reviewer
 
-<!-- 任何需要 reviewer 特别注意的地方；或者你不太确定的设计取舍 -->
+<!-- Anything non-obvious: why this approach, what you rejected, what remains unverified. -->

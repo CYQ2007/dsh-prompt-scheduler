@@ -1,33 +1,40 @@
 name: Feature request
-description: 想要一个当前没有的能力 / Ask for a capability
-title: '[feat] '
-labels: ['enhancement']
+description: Suggest a capability, an interaction change, or a compatibility fix.
+labels: ['enhancement', 'needs-triage']
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read the README **它不做什么 / What it does not do** first: this plugin times
+        *the send action*, it is not a scheduler and never stores message text.
+
+        Out of scope by design: recurring sends (that is dsh's automation-task feature),
+        storing or queueing messages, sending while the page is closed, and any delivery
+        guarantee.
   - type: textarea
     id: problem
     attributes:
-      label: 你想解决的问题
-      description: 先说场景和痛点，再说你想到的方案
-      placeholder: 例如：我经常在关机前留一条谷时任务，结果补发落在峰时，想让插件在补发前提醒我。
+      label: The problem
+      description: What is awkward or impossible today? Describe the situation, not the solution.
     validations:
       required: true
-
   - type: textarea
     id: proposal
     attributes:
-      label: 设想的做法（可选）
-      description: 如果你已经想好交互或接口，写在这里
-
+      label: Proposed change
+      description: What should happen instead? UI wording or placement help if it is a visual change.
+    validations:
+      required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: 你试过的替代方案（可选）
-
-  - type: checkboxes
-    id: scope
+      label: Alternatives considered
+      description: Including "do nothing" — why is that not enough?
+    validations:
+      required: false
+  - type: input
+    id: dsh-version
     attributes:
-      label: 影响面
-      options:
-        - label: 会改变现有 UI 交互
-        - label: 会改变 HTTP 接口或 agent 工具参数（破坏性）
-        - label: 需要新的本地依赖
+      label: dsh version
+    validations:
+      required: false

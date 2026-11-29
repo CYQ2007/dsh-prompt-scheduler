@@ -27,6 +27,20 @@
 - **`var h = 0` 遮蔽了 `h = React.createElement`**：时间滚轮渲染时才炸成 `h is not a function`。
   `scripts/check-client.mjs` 现在禁止除别名定义外再声明 `h`（已用正反例验证）。
 
+### Docs（开源准备）
+
+- **新增 `docs/MAINTAINING.md`**：开源后的运营手册——仓库设置检查表、版本与发布策略（含撤回用
+  `npm deprecate` 而非 unpublish）、issue 标签与 48 小时响应目标、PR review 只看五件事、支持边界、
+  安全流程、跟随 dsh 上游的顺序、节奏与度量、常见运维动作、前 30 天计划、反模式。
+- **新增 `docs/MOBILE.md`**：移动端现状（官方无移动端；`dsh-mobile` 沿用标准槽位；
+  `dsh-mobile-shell`/`dsh-go`/`dsh-android` 是壳层；`dsh-adapt-packs` 的 `compat.json`
+  按插件判定适配）+ 我们的适配原则与 390×844 验收清单。
+- **新增 `.github/`**：issue 表单（bug/feature，强制填版本与事件日志）、`config.yml`（关闭空 issue、
+  导流到 Discussions/安全报告/上游）、PR 模板（含"是否在真机验过""是否改接口"）。
+- **新增 `CODE_OF_CONDUCT.md`**（Contributor Covenant 2.1 核心约定，中英双语）。
+- **新增 `CONTRIBUTING.en.md`**：英文版贡献指南；`SECURITY.md` 补充英文摘要并修正过时的版本号与轮询描述。
+- README（中英）加"参与贡献"索引。
+
 ### Tests
 
 新增一条客户端用例：切到「自定义」→ 打开月历（≥28 个日格）→ 选日期自动收起；

@@ -158,6 +158,14 @@ points only: the `conversation.input.right` and `shell.overlay` slots, the compo
 `[data-composer-card]` plus the send button's accessible name, the client `ctx.commandUi` service, and the
 Host's `webServer.register` and `tools.register`. See [docs/UPSTREAM.md](docs/UPSTREAM.md).
 
+## Contributing
+
+- [CONTRIBUTING.en.md](CONTRIBUTING.en.md) (also [中文](CONTRIBUTING.md)): local setup, test discipline, commit style
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): bilingual code of conduct
+- [SECURITY.md](SECURITY.md): how to report vulnerabilities, and the security boundaries
+- [docs/MAINTAINING.md](docs/MAINTAINING.md): release, issue/PR flow and support scope after open sourcing
+- [docs/MOBILE.md](docs/MOBILE.md): mobile surfaces and our adaptation policy
+
 ## License
 
 MIT © 2026 CYQ2007. See [LICENSE](LICENSE). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
