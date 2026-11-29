@@ -1,5 +1,10 @@
 # 发布检查单（RELEASING）
 
+> **English summary.** The release checklist: version + CHANGELOG, tag-driven publishing through
+> GitHub Actions with npm **trusted publishing (OIDC)** — no token, no interactive 2FA — plus the
+> one-time npmjs.com registration and a self-check release. §0.3 keeps the local 2FA fallback with its
+> traps (the CLI auth link expires in ~2 minutes; tokens die after auth changes).
+
 给维护者用。每次发版照做一遍，避免"忘了改版本号/忘了打标签/包内容不对"。
 
 ## 0. 一次性准备

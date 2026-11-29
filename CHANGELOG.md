@@ -39,7 +39,8 @@
   导流到 Discussions/安全报告/上游）、PR 模板（含"是否在真机验过""是否改接口"）。
 - **新增 `CODE_OF_CONDUCT.md`**（Contributor Covenant 2.1 核心约定，中英双语）。
 - **新增 `CONTRIBUTING.en.md`**：英文版贡献指南；`SECURITY.md` 补充英文摘要并修正过时的版本号与轮询描述。
-- README（中英）加"参与贡献"索引。
+- README（中英）加"参与贡献"索引；新增 `docs/README.md` 作为双语文档总览，并为
+  `PLAN/DECISIONS/PROGRESS/REVIEW/ARCHITECTURE/UPSTREAM/RELEASING` 各加一段 **English summary**。
 
 ### Tests
 

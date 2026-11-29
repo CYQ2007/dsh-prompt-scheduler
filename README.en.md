@@ -160,6 +160,8 @@ Host's `webServer.register` and `tools.register`. See [docs/UPSTREAM.md](docs/UP
 
 ## Contributing
 
+The full documentation index (with English summaries) lives in [docs/README.md](docs/README.md).
+
 - [CONTRIBUTING.en.md](CONTRIBUTING.en.md) (also [中文](CONTRIBUTING.md)): local setup, test discipline, commit style
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): bilingual code of conduct
 - [SECURITY.md](SECURITY.md): how to report vulnerabilities, and the security boundaries

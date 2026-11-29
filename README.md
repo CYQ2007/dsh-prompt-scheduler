@@ -199,6 +199,8 @@ MIT © 2026 CYQ2007，见 [LICENSE](LICENSE)。贡献方式见 [CONTRIBUTING.md]
 
 ## 参与贡献
 
+完整文档索引见 [docs/README.md](docs/README.md)（含英文摘要一览）。
+
 - [CONTRIBUTING.md](CONTRIBUTING.md)（[English](CONTRIBUTING.en.md)）：本地开发、测试纪律、提交规范
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)：行为准则（中英双语）
 - [SECURITY.md](SECURITY.md)：安全问题报告方式与安全边界

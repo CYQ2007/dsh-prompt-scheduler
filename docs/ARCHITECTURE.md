@@ -1,5 +1,10 @@
 # 架构（ARCHITECTURE）
 
+> **English summary.** Layering and data flow: the Host computes peak/off-peak facts and stores one
+> deadline; the browser half owns the composer and presses send, because only the page can do a real
+> UI action. The four extension points used are `conversation.input.right`, `shell.overlay`, the
+> composer's `[data-composer-card]` + send button labels, and the client `commandUi` service.
+
 这份文档解释插件为什么这样写、数据怎么流、改动时该动哪一层。用户文档见 [README.md](../README.md)。
 
 ## 一句话

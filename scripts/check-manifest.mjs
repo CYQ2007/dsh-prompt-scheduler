@@ -71,6 +71,7 @@ const requiredFiles = [
   'CONTRIBUTING.en.md',
   'CODE_OF_CONDUCT.md',
   'SECURITY.md',
+  'docs/README.md',
   'docs/MAINTAINING.md',
   'docs/MOBILE.md',
   'LICENSE',

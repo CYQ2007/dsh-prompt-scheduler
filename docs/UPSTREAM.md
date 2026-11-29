@@ -1,5 +1,10 @@
 # 跟进 dsh 上游（UPSTREAM）
 
+> **English summary.** How to check, without cloning, whether a new dsh release still supports the
+> extension points this plugin relies on: fetch the published client packages for the tag, compare the
+> conversation bundle hash, the `commandUi` contract hash and the composer `phase` union, then record
+> the result in `package.json` → `dsh.compatibility.dshReleases`.
+
 本插件依赖 dsh 的少量公开扩展点。dsh 更新（尤其 0.2.2 起加入移动端/窄屏适配）时，按本文核对一遍，
 通常只需要改下面列出的 1–2 处。
 
