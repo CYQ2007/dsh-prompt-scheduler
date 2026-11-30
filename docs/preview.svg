@@ -1,53 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="340" viewBox="0 0 640 340">
-  <!-- 与真实界面同构：卡片 = 标题+关闭 / 说明 / 谷时·自定义 / 日期+时间 / 状态 / 设定；
-       输入框右下角 = 时钟按钮 → 模型选择胶囊 → 语音 → 发送（dsh 的真实顺序）。
-       图内不出现文字（详情页要求），文字用色块表示。 -->
+  <!-- 与真实界面同构：卡片与输入框同宽同列（150..490），虚线正好接在时钟按钮上。
+       卡片 = 标题+关闭 / 说明两行 / 谷时·自定义 / 日期+时间 / 状态 / 设定；
+       输入框右下角 = 时钟 → 模型选择胶囊 → 语音 → 发送。图内不含文字。 -->
 
   <!-- 卡片 -->
-  <rect x="150" y="22" width="340" height="186" rx="12" fill="#ffffff" stroke="#c9ccd1"/>
-  <rect x="166" y="38" width="96" height="10" rx="5" fill="#3c4043" opacity="0.75"/>
-  <path d="M466 39 L474 47 M474 39 L466 47" stroke="#9aa0a6" stroke-width="1.6" stroke-linecap="round"/>
-  <rect x="166" y="58" width="292" height="6" rx="3" fill="#9aa0a6" opacity="0.45"/>
-  <rect x="166" y="71" width="228" height="6" rx="3" fill="#9aa0a6" opacity="0.28"/>
-  <!-- 分段：谷时 / 自定义（后选中） -->
-  <rect x="166" y="88" width="120" height="28" rx="8" fill="#f1f3f4"/>
-  <rect x="169" y="91" width="55" height="22" rx="6" fill="#ffffff" stroke="#d5d8dc" stroke-width="0.5"/>
-  <rect x="181" y="99" width="31" height="6" rx="3" fill="#9aa0a6" opacity="0.55"/>
-  <rect x="237" y="99" width="34" height="6" rx="3" fill="#5f6368" opacity="0.8"/>
-  <!-- 日期 / 时间字段 -->
-  <rect x="166" y="124" width="126" height="28" rx="8" fill="#f8f9fa" stroke="#c9ccd1"/>
-  <rect x="176" y="135" width="76" height="6" rx="3" fill="#5f6368" opacity="0.55"/>
-  <rect x="268" y="133" width="10" height="10" rx="2" fill="none" stroke="#5f6368" stroke-width="1.2" opacity="0.7"/>
-  <rect x="300" y="124" width="96" height="28" rx="8" fill="#f8f9fa" stroke="#c9ccd1"/>
-  <rect x="310" y="135" width="46" height="6" rx="3" fill="#5f6368" opacity="0.55"/>
-  <circle cx="382" cy="138" r="5" fill="none" stroke="#5f6368" stroke-width="1.2" opacity="0.7"/>
-  <path d="M382 135 L382 138 L384 139.5" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
-  <!-- 状态行 + 设定 -->
-  <circle cx="171" cy="168" r="3" fill="#1e8e3e"/>
-  <rect x="180" y="164" width="68" height="6" rx="3" fill="#9aa0a6" opacity="0.45"/>
-  <rect x="166" y="180" width="150" height="6" rx="3" fill="#9aa0a6" opacity="0.3"/>
-  <rect x="404" y="166" width="70" height="28" rx="8" fill="#2f6feb"/>
-  <rect x="421" y="177" width="36" height="6" rx="3" fill="#ffffff" opacity="0.95"/>
+  <rect x="150" y="20" width="340" height="190" rx="12" fill="#ffffff" stroke="#c9ccd1"/>
+  <rect x="166" y="36" width="96" height="10" rx="5" fill="#3c4043" opacity="0.75"/>
+  <path d="M466 37 L474 45 M474 37 L466 45" stroke="#9aa0a6" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="166" y="56" width="292" height="6" rx="3" fill="#9aa0a6" opacity="0.45"/>
+  <rect x="166" y="69" width="228" height="6" rx="3" fill="#9aa0a6" opacity="0.28"/>
+  <!-- 分段：谷时 / 自定义（选中） -->
+  <rect x="166" y="86" width="120" height="28" rx="8" fill="#f1f3f4"/>
+  <rect x="169" y="89" width="55" height="22" rx="6" fill="#ffffff" stroke="#d5d8dc" stroke-width="0.5"/>
+  <rect x="181" y="97" width="31" height="6" rx="3" fill="#9aa0a6" opacity="0.55"/>
+  <rect x="237" y="97" width="34" height="6" rx="3" fill="#5f6368" opacity="0.8"/>
+  <!-- 日期 / 时间 -->
+  <rect x="166" y="122" width="126" height="28" rx="8" fill="#f8f9fa" stroke="#c9ccd1"/>
+  <rect x="176" y="133" width="76" height="6" rx="3" fill="#5f6368" opacity="0.55"/>
+  <rect x="268" y="131" width="10" height="10" rx="2" fill="none" stroke="#5f6368" stroke-width="1.2" opacity="0.7"/>
+  <rect x="300" y="122" width="96" height="28" rx="8" fill="#f8f9fa" stroke="#c9ccd1"/>
+  <rect x="310" y="133" width="46" height="6" rx="3" fill="#5f6368" opacity="0.55"/>
+  <circle cx="382" cy="136" r="5" fill="none" stroke="#5f6368" stroke-width="1.2" opacity="0.7"/>
+  <path d="M382 133 L382 136 L384 137.5" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+  <!-- 状态 + 设定 -->
+  <circle cx="171" cy="166" r="3" fill="#1e8e3e"/>
+  <rect x="180" y="162" width="68" height="6" rx="3" fill="#9aa0a6" opacity="0.45"/>
+  <rect x="166" y="178" width="140" height="6" rx="3" fill="#9aa0a6" opacity="0.3"/>
+  <rect x="404" y="164" width="70" height="28" rx="8" fill="#2f6feb"/>
+  <rect x="421" y="175" width="36" height="6" rx="3" fill="#ffffff" opacity="0.95"/>
 
-  <!-- 连接线：卡片从时钟按钮浮出 -->
-  <path d="M330 208 L330 228 L352 228 L352 250" fill="none" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.7"/>
+  <!-- 连接线：从卡片底边垂直落到时钟按钮 -->
+  <path d="M364 210 L364 248" fill="none" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.7"/>
 
-  <!-- 输入框 -->
-  <rect x="140" y="250" width="360" height="64" rx="16" fill="#ffffff" stroke="#c9ccd1"/>
-  <rect x="158" y="268" width="150" height="7" rx="3.5" fill="#9aa0a6" opacity="0.5"/>
-  <rect x="158" y="283" width="100" height="7" rx="3.5" fill="#9aa0a6" opacity="0.3"/>
-  <!-- 时钟按钮（已定时：右上小圆点） -->
-  <circle cx="336" cy="282" r="13" fill="none" stroke="#5f6368" stroke-width="1.5"/>
-  <path d="M336 275 L336 282 L341 285" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="344" cy="273" r="3.2" fill="#2f6feb"/>
+  <!-- 输入框（与卡片同宽同列） -->
+  <rect x="150" y="250" width="340" height="64" rx="16" fill="#ffffff" stroke="#c9ccd1"/>
+  <rect x="168" y="268" width="150" height="7" rx="3.5" fill="#9aa0a6" opacity="0.5"/>
+  <rect x="168" y="283" width="100" height="7" rx="3.5" fill="#9aa0a6" opacity="0.3"/>
+  <!-- 时钟（已定时：右上小圆点） -->
+  <circle cx="364" cy="282" r="13" fill="none" stroke="#5f6368" stroke-width="1.5"/>
+  <path d="M364 275 L364 282 L369 285" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="372" cy="273" r="3.2" fill="#2f6feb"/>
   <!-- 模型选择胶囊 -->
-  <rect x="360" y="270" width="84" height="24" rx="12" fill="none" stroke="#c9ccd1"/>
-  <rect x="370" y="279" width="54" height="6" rx="3" fill="#5f6368" opacity="0.5"/>
-  <path d="M430 279 L434 282 L430 285" fill="none" stroke="#9aa0a6" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- 语音按钮 -->
-  <rect x="454" y="274" width="7" height="10" rx="3.5" fill="none" stroke="#5f6368" stroke-width="1.3"/>
-  <path d="M450 281 C450 288 458 288 458 281 M454 288 V291" fill="none" stroke="#5f6368" stroke-width="1.3" stroke-linecap="round"/>
-  <!-- 发送按钮 -->
-  <circle cx="488" cy="282" r="16" fill="#2f6feb"/>
-  <path d="M481 282 L495 282 M488 275 L495 282 L488 289" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="380" y="271" width="52" height="22" rx="11" fill="none" stroke="#c9ccd1"/>
+  <rect x="388" y="279" width="28" height="6" rx="3" fill="#5f6368" opacity="0.5"/>
+  <path d="M418 279 L421 282 L418 285" fill="none" stroke="#9aa0a6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 语音 -->
+  <rect x="443" y="274" width="6" height="9" rx="3" fill="none" stroke="#5f6368" stroke-width="1.2"/>
+  <path d="M439 280 C439 286 446 286 446 280 M442.5 286 V289" fill="none" stroke="#5f6368" stroke-width="1.2" stroke-linecap="round"/>
+  <!-- 发送 -->
+  <circle cx="474" cy="282" r="14" fill="#2f6feb"/>
+  <path d="M468 282 L480 282 M474 276 L480 282 L474 288" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

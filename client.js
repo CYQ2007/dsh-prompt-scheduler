@@ -182,7 +182,7 @@ window.__ModuleLoader__.load({
       '.psx-cal-day[data-today="true"]{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}' +
       '.psx-wheel{display:flex;gap:6px;height:84px;position:relative}' +
       '.psx-wheel::before{content:"";position:absolute;left:2px;right:2px;top:28px;height:28px;border-radius:var(--dsw-radius-sm,6px);border-top:0.5px solid var(--dsw-alias-border-l4);border-bottom:0.5px solid var(--dsw-alias-border-l4);pointer-events:none;z-index:0}' +
-      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:28px 0;position:relative;z-index:1;-webkit-mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent)}' +
+      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:28px 0;position:relative;z-index:1;touch-action:none;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent)}' +
       '.psx-wheel-col::-webkit-scrollbar{display:none}' +
       '.psx-wheel-item{display:grid;place-items:center;height:28px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;scroll-snap-align:center;font-variant-numeric:tabular-nums;width:100%}' +
       '.psx-wheel-item[aria-selected="true"]{color:var(--dsw-alias-label-primary);font-weight:600}' +
@@ -713,21 +713,33 @@ window.__ModuleLoader__.load({
           var spaceAbove = anchor.top - EDGE * 2
           var spaceBelow = viewportHeight - anchor.bottom - EDGE * 2
 
-          // 卡片永远优先放在锚点**上方**（composer 在窗口底部，这是 dsh 自己的弹出方向）。
-          // 只有上方连一张可用高度的小卡片都放不下时，才翻到下方——
-          // 这样展开月历/滚轮时内容变高不会改变选边，也就不会再出现"先下后上"的弹跳。
-          var below = spaceAbove < Math.min(contentHeight, 200);
-
-          var available = Math.max(120, below ? spaceBelow : spaceAbove)
-          var height = Math.min(contentHeight, available)
-          var top = below
-            ? Math.max(EDGE, Math.min(anchor.bottom + EDGE, viewportHeight - height - EDGE))
-            : Math.max(EDGE, anchor.top - EDGE - height)
-          var maxHeight = Math.min(available, viewportHeight - EDGE * 2)
-
-          var next = { left: left, top: top, width: width, maxHeight: maxHeight }
+          // 卡片优先放在锚点**上方**（composer 在窗口底部，这是 dsh 自己的弹出方向）。
+          // 关键做法：位置用**底边**表达（bottom = 视口高 - 锚点上沿 + EDGE），
+          // 内容变高时只会向上生长，不会因为"高度变了"而重算一个不同的 top ——
+          // 这是"展开面板时抽搐/闪跳"的根因修法。
+          var spaceAbove = anchor.top - EDGE * 2
+          var spaceBelow = viewportHeight - anchor.bottom - EDGE * 2
+          var below = spaceAbove < Math.min(contentHeight, 200)
+          var next
+          if (below) {
+            next = {
+              left: left,
+              width: width,
+              edge: 'top',
+              offset: anchor.bottom + EDGE,
+              maxHeight: Math.max(120, Math.min(spaceBelow + EDGE * 2, viewportHeight - EDGE * 2)),
+            }
+          } else {
+            next = {
+              left: left,
+              width: width,
+              edge: 'bottom',
+              offset: viewportHeight - anchor.top + EDGE,
+              maxHeight: Math.max(120, Math.min(spaceAbove + EDGE * 2, viewportHeight - EDGE * 2)),
+            }
+          }
           var prev = posRef.current
-          if (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.top - next.top) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.maxHeight - next.maxHeight) < 0.5) return
+          if (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.offset - next.offset) < 0.5 && Math.abs(prev.maxHeight - next.maxHeight) < 0.5 && prev.edge === next.edge) return
           posRef.current = next
           setPos(next)
         }
@@ -760,9 +772,10 @@ window.__ModuleLoader__.load({
         className: 'psx-pop',
         style: {
           left: pos ? pos.left : -9999,
-          top: pos ? pos.top : -9999,
           width: pos ? pos.width : POPOVER_WIDTH,
           maxHeight: pos ? pos.maxHeight : undefined,
+          top: pos && pos.edge === 'top' ? pos.offset : 'auto',
+          bottom: pos && pos.edge === 'bottom' ? pos.offset : 'auto',
           visibility: pos ? 'visible' : 'hidden',
         },
         ref: cardRef,
@@ -994,9 +1007,114 @@ window.__ModuleLoader__.load({
       var minuteRef = React.useRef(null)
       useEscape(props.onClose)
 
+      function haptic() {
+        // 手机上换一行轻微震一下；桌面/不支持时静默跳过。
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(6)
+        } catch (e) { /* ignore */ }
+      }
+      function indexOf(el) {
+        if (!el) return 0
+        var total = Math.floor(el.scrollHeight / WHEEL_ITEM)
+        return Math.max(0, Math.min(Math.round(el.scrollTop / WHEEL_ITEM), Math.max(0, total - 1)))
+      }
+
       React.useEffect(function () {
         if (hourRef.current) hourRef.current.scrollTop = initialHour * WHEEL_ITEM
         if (minuteRef.current) minuteRef.current.scrollTop = initialMinute * WHEEL_ITEM
+
+        // ① 滚动驱动选中：停下 80ms 后把最近的一行设为选中，高亮实时跟随滚动。
+        function bindScroll(el, setValue) {
+          if (!el) return function () {}
+          var timer = null
+          function onScroll() {
+            if (timer !== null) clearTimeout(timer)
+            timer = setTimeout(function () {
+              var index = indexOf(el)
+              setValue(function (prev) {
+                if (prev === index) return prev
+                haptic()
+                return index
+              })
+            }, 80)
+          }
+          el.addEventListener('scroll', onScroll, { passive: true })
+          return function () {
+            if (timer !== null) clearTimeout(timer)
+            el.removeEventListener('scroll', onScroll)
+          }
+        }
+
+        // ② 指针拖拽 + 惯性：鼠标也能拖，松手后按速度衰减再吸附到最近一行。
+        function bindDrag(el) {
+          if (!el) return function () {}
+          var dragging = false
+          var lastY = 0
+          var lastT = 0
+          var velocity = 0
+          var frame = null
+          function stopFrame() { if (frame !== null) { cancelAnimationFrame(frame); frame = null } }
+          function snapToNearest() {
+            var index = indexOf(el)
+            el.style.scrollSnapType = ''
+            if (typeof el.scrollTo === 'function') el.scrollTo({ top: index * WHEEL_ITEM, behavior: 'smooth' })
+            else el.scrollTop = index * WHEEL_ITEM
+          }
+          function onDown(event) {
+            if (event.pointerType === 'mouse' && event.button !== 0) return
+            dragging = true
+            lastY = event.clientY
+            lastT = Date.now()
+            velocity = 0
+            stopFrame()
+            el.style.scrollSnapType = 'none'
+            try { el.setPointerCapture(event.pointerId) } catch (e) { /* ignore */ }
+          }
+          function onMove(event) {
+            if (!dragging) return
+            var now = Date.now()
+            var delta = event.clientY - lastY
+            el.scrollTop -= delta
+            if (now > lastT) velocity = (-delta / Math.max(1, now - lastT)) * 16
+            lastY = event.clientY
+            lastT = now
+            if (event.cancelable) event.preventDefault()
+          }
+          function onUp() {
+            if (!dragging) return
+            dragging = false
+            var v = velocity
+            function step() {
+              if (Math.abs(v) < 0.4) { snapToNearest(); return }
+              el.scrollTop -= v
+              v *= 0.94
+              frame = requestAnimationFrame(step)
+            }
+            step()
+          }
+          el.addEventListener('pointerdown', onDown)
+          el.addEventListener('pointermove', onMove)
+          el.addEventListener('pointerup', onUp)
+          el.addEventListener('pointercancel', onUp)
+          return function () {
+            stopFrame()
+            el.removeEventListener('pointerdown', onDown)
+            el.removeEventListener('pointermove', onMove)
+            el.removeEventListener('pointerup', onUp)
+            el.removeEventListener('pointercancel', onUp)
+          }
+        }
+
+        var offHourScroll = bindScroll(hourRef.current, setHour)
+        var offMinuteScroll = bindScroll(minuteRef.current, setMinute)
+        var offHourDrag = bindDrag(hourRef.current)
+        var offMinuteDrag = bindDrag(minuteRef.current)
+        return function () {
+          offHourScroll()
+          offMinuteScroll()
+          offHourDrag()
+          offMinuteDrag()
+        }
       }, [])
 
       function column(values, selectedValue, onSelect, ref) {
@@ -1007,7 +1125,15 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'psx-wheel-item',
               'aria-selected': value === selectedValue ? 'true' : 'false',
-              onClick: function () { onSelect(value) },
+              onClick: function () {
+                onSelect(value)
+                haptic()
+                if (ref.current && typeof ref.current.scrollTo === 'function') {
+                  ref.current.scrollTo({ top: value * WHEEL_ITEM, behavior: 'smooth' })
+                } else if (ref.current) {
+                  ref.current.scrollTop = value * WHEEL_ITEM
+                }
+              },
             }, pad2s(value))
           })
         )
@@ -1082,8 +1208,9 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         var onKey = function (event) { if (event.key === 'Escape') { event.stopPropagation(); closePopover() } }
         var onDown = function (event) {
-          if (cardRef.current && cardRef.current.contains(event.target)) return
-          if (event.target instanceof Element && event.target.closest('.psx-btn')) return
+          // 判定"是否点在卡片上"必须用外层 .psx-card：内层 div 不含卡片 padding，
+          // 点/拖在 padding 上会被误判成"点外部"而直接关闭。
+          if (event.target instanceof Element && event.target.closest('.psx-card, .psx-btn')) return
           closePopover()
         }
         document.addEventListener('keydown', onKey, true)
