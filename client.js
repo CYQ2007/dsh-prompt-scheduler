@@ -751,18 +751,32 @@ window.__ModuleLoader__.load({
           var viewportWidth = window.innerWidth || 1024
           var viewportHeight = window.innerHeight || 768
           var width = Math.min(POPOVER_WIDTH, viewportWidth - EDGE * 2)
-          var left = anchor.left + anchor.width / 2 - width / 2
-          left = Math.max(EDGE, Math.min(left, viewportWidth - width - EDGE))
-          var height = el.offsetHeight || 200
-          var below = anchor.top - EDGE - height < EDGE
-          var top = below ? anchor.bottom + EDGE : anchor.top - EDGE - height
-          top = Math.max(EDGE, Math.min(top, viewportHeight - Math.min(height, 160) - EDGE))
-          // 卡片内容会变高（展开月历/滚轮），所以高度按"放完之后剩下的空间"给，
-          // 而不是用固定 72vh —— 否则底部会被屏幕切掉，看起来像"拖不动"。
-          var maxHeight = Math.max(180, Math.min(below ? viewportHeight - top - EDGE : top - EDGE, viewportHeight - EDGE * 2))
-          var next = { left: left, top: top, width: width, maxHeight: maxHeight }
+          var left = Math.max(EDGE, Math.min(anchor.left + anchor.width / 2 - width / 2, viewportWidth - width - EDGE))
+
+          // 关键：用**内容高度**（scrollHeight）而不是当前渲染高度（offsetHeight）。
+          // offsetHeight 已经被 max-height 夹过，用它反推 max-height 会形成
+          // "夹紧 → 变矮 → 换一侧 → 放开 → 变高 → 再换回来" 的死循环（表现为卡片上下抽搐）。
+          var contentHeight = Math.max(el.scrollHeight || 0, 120)
+          var spaceAbove = anchor.top - EDGE * 2
+          var spaceBelow = viewportHeight - anchor.bottom - EDGE * 2
+
+          // 默认选空间更大的一侧；如果上一次选的那侧仍然放得下，就保持不动（滞回，避免来回翻）。
+          var below = spaceBelow >= spaceAbove
           var prev = posRef.current
-          if (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.top - next.top) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.maxHeight - next.maxHeight) < 0.5) return
+          if (prev && typeof prev.below === 'boolean') {
+            var fitsPreferred = prev.below ? spaceBelow >= Math.min(contentHeight, spaceAbove) : spaceAbove >= Math.min(contentHeight, spaceBelow)
+            if (fitsPreferred) below = prev.below
+          }
+
+          var available = Math.max(120, below ? spaceBelow : spaceAbove)
+          var height = Math.min(contentHeight, available)
+          var top = below
+            ? Math.max(EDGE, Math.min(anchor.bottom + EDGE, viewportHeight - height - EDGE))
+            : Math.max(EDGE, anchor.top - EDGE - height)
+          var maxHeight = Math.min(available, viewportHeight - EDGE * 2)
+
+          var next = { left: left, top: top, width: width, maxHeight: maxHeight, below: below }
+          if (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.top - next.top) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.maxHeight - next.maxHeight) < 0.5 && prev.below === next.below) return
           posRef.current = next
           setPos(next)
         }
@@ -771,12 +785,21 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', place)
         // 内容尺寸变化（开关月历 / 滚轮 / 文案换行）后重新定位。
         var observer = null
+        var pending = null
         if (typeof ResizeObserver === 'function' && cardRef.current) {
-          observer = new ResizeObserver(function () { place() })
+          observer = new ResizeObserver(function () {
+            // 合并同一帧内的多次尺寸变化，避免"重排 → 观察器 → 再重排"的连锁。
+            if (pending !== null) return
+            pending = requestAnimationFrame(function () {
+              pending = null
+              place()
+            })
+          })
           observer.observe(cardRef.current)
         }
         return function () {
           cancelAnimationFrame(frame)
+          if (pending !== null) cancelAnimationFrame(pending)
           window.removeEventListener('resize', place)
           if (observer) observer.disconnect()
         }
