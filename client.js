@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
     var API_PREFIX = '/__dsh-prompt-scheduler'
     var HEADER = { 'x-dsh-prompt-scheduler': '1' }
     var POPOVER_WIDTH = 320
+    var FLOAT_GAP = 6
     var EDGE = 8
     // 轮询只负责"对账"（另一个标签页/工具改了定时、或页面睡醒后补一次）。
     // 定时精度由本地 setTimeout 保证，所以没有定时时完全不需要 5 秒一次：
@@ -148,9 +149,11 @@ window.__ModuleLoader__.load({
       '@media (hover: hover){.psx-btn:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}}' +
       '.psx-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:1px}' +
       '.psx-btn::after{content:"";position:absolute;inset:-8px;border-radius:999px}.psx-btn[data-open="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}' +
+      '.psx-float{position:fixed;z-index:1200;display:grid;place-items:center}' +
       '.psx-dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-base);pointer-events:none}' +
       '.psx-pop{position:fixed;z-index:1200;display:flex}' +
-      '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px;animation:psx-in .12s cubic-bezier(.2,.8,.2,1);border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
+      '.psx-pop>.psx-card{max-height:100%}' +
+      '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px;animation:psx-in .12s cubic-bezier(.2,.8,.2,1);border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
       '.psx-head{display:flex;align-items:center;justify-content:space-between;gap:8px}' +
       '.psx-title{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary)}' +
       '.psx-iconbtn{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}' +
@@ -179,11 +182,9 @@ window.__ModuleLoader__.load({
       '@media (hover: hover){.psx-cal-day:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}}' +
       '.psx-cal-day[aria-selected="true"]{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}' +
       '.psx-cal-day[data-today="true"]{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}' +
-      '.psx-wheel{display:flex;gap:8px;height:112px;position:relative}' +
-      '.psx-wheel::before,.psx-wheel::after{content:"";position:absolute;left:0;right:0;height:40px;pointer-events:none;z-index:1}' +
-      '.psx-wheel::before{top:0;background:linear-gradient(color-mix(in srgb,var(--dsw-alias-bg-layer-1) 85%,transparent),var(--dsw-alias-bg-layer-1))}' +
-      '.psx-wheel::after{bottom:0;background:linear-gradient(var(--dsw-alias-bg-layer-1),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 85%,transparent))}' +
-      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:40px 0;position:relative}' +
+      '.psx-wheel{display:flex;gap:8px;height:96px;position:relative}' +
+      '.psx-wheel::before{content:"";position:absolute;left:0;right:0;top:32px;height:32px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));pointer-events:none;z-index:0}' +
+      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:32px 0;position:relative;z-index:1;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}' +
       '.psx-wheel-col::-webkit-scrollbar{display:none}' +
       '.psx-wheel-item{display:grid;place-items:center;height:32px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;scroll-snap-align:center;font-variant-numeric:tabular-nums;width:100%}' +
       '.psx-wheel-item[aria-selected="true"]{color:var(--dsw-alias-label-primary);font-weight:600}' +
@@ -459,6 +460,9 @@ window.__ModuleLoader__.load({
       pollTimer: null,
       syncing: null,
       syncQueued: false,
+      anchored: false,
+      buttonRect: null,
+      anchorTimer: null,
     }
 
     /**
@@ -650,6 +654,49 @@ window.__ModuleLoader__.load({
     function startEngine(ctx) {
       ctx.effect(function () {
         schedulePoll(0)
+
+        /**
+         * 把时钟按钮锚定到发送键左侧。
+         * dsh composer 右侧顺序是 input.right → input.model → input.activity → 发送键，
+         * 槽位里拿不到"紧挨发送键"的位置，所以这里每 500ms 读一次发送键矩形，
+         * 由 overlay 层的悬浮按钮落位；读不到发送键（无会话/只读态）就退回槽位按钮。
+         */
+        function refreshAnchor() {
+          if (document.hidden) return
+          var button = labelledSendButton(document)
+          var card = composerCard()
+          var rect = null
+          if (button && card) {
+            try { rect = button.getBoundingClientRect() } catch (e) { rect = null }
+          }
+          if (!rect || !rect.width) {
+            if (engine.anchored) {
+              engine.anchored = false
+              engine.buttonRect = null
+              patch({ buttonRect: null })
+            }
+            return
+          }
+          var next = { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+          var prev = engine.buttonRect
+          var moved = !prev ||
+            Math.abs(prev.left - next.left) > 0.5 ||
+            Math.abs(prev.top - next.top) > 0.5 ||
+            Math.abs(prev.height - next.height) > 0.5
+          if (!engine.anchored || moved) {
+            engine.anchored = true
+            engine.buttonRect = next
+            patch({ buttonRect: next })
+          }
+        }
+        // 和轮询一样用 setTimeout 链（静态检查禁止 setInterval，避免节奏被锁死）。
+        function anchorTick() {
+          refreshAnchor()
+          engine.anchorTimer = setTimeout(anchorTick, 500)
+        }
+        refreshAnchor()
+        engine.anchorTimer = setTimeout(anchorTick, 500)
+
         function onVisible() {
           if (document.hidden) return
           // Self-heal: state says open but no card is mounted (a render threw, or the
@@ -658,6 +705,7 @@ window.__ModuleLoader__.load({
           try {
             if (store.state.open && !document.querySelector('.psx-pop')) patch({ open: false })
           } catch (e) { /* no document */ }
+          refreshAnchor()
           syncTimer()
         }
         document.addEventListener('visibilitychange', onVisible)
@@ -665,6 +713,7 @@ window.__ModuleLoader__.load({
         return function () {
           clearEngineTimer()
           if (engine.pollTimer !== null) { clearTimeout(engine.pollTimer); engine.pollTimer = null }
+          if (engine.anchorTimer !== null) { clearTimeout(engine.anchorTimer); engine.anchorTimer = null }
           document.removeEventListener('visibilitychange', onVisible)
           window.removeEventListener('focus', onVisible)
         }
@@ -691,35 +740,100 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- anchored position
     function PopoverPosition(props) {
       var [pos, setPos] = React.useState(null)
+      var posRef = React.useRef(null)
       var cardRef = React.useRef(null)
 
       React.useEffect(function () {
         function place() {
           var anchor = props.anchor
-          if (!anchor || !cardRef.current) { setPos(null); return }
-          var width = Math.min(POPOVER_WIDTH, (window.innerWidth || 1024) - EDGE * 2)
+          var el = cardRef.current
+          if (!anchor || !el) { setPos(null); posRef.current = null; return }
+          var viewportWidth = window.innerWidth || 1024
+          var viewportHeight = window.innerHeight || 768
+          var width = Math.min(POPOVER_WIDTH, viewportWidth - EDGE * 2)
           var left = anchor.left + anchor.width / 2 - width / 2
-          left = Math.max(EDGE, Math.min(left, (window.innerWidth || 1024) - width - EDGE))
-          var height = cardRef.current.offsetHeight || 200
+          left = Math.max(EDGE, Math.min(left, viewportWidth - width - EDGE))
+          var height = el.offsetHeight || 200
           var below = anchor.top - EDGE - height < EDGE
           var top = below ? anchor.bottom + EDGE : anchor.top - EDGE - height
-          top = Math.max(EDGE, Math.min(top, (window.innerHeight || 768) - height - EDGE))
-          setPos({ left: left, top: top, width: width })
+          top = Math.max(EDGE, Math.min(top, viewportHeight - Math.min(height, 160) - EDGE))
+          // 卡片内容会变高（展开月历/滚轮），所以高度按"放完之后剩下的空间"给，
+          // 而不是用固定 72vh —— 否则底部会被屏幕切掉，看起来像"拖不动"。
+          var maxHeight = Math.max(180, Math.min(below ? viewportHeight - top - EDGE : top - EDGE, viewportHeight - EDGE * 2))
+          var next = { left: left, top: top, width: width, maxHeight: maxHeight }
+          var prev = posRef.current
+          if (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.top - next.top) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.maxHeight - next.maxHeight) < 0.5) return
+          posRef.current = next
+          setPos(next)
         }
         place()
         var frame = requestAnimationFrame(place)
         window.addEventListener('resize', place)
-        return function () { cancelAnimationFrame(frame); window.removeEventListener('resize', place) }
+        // 内容尺寸变化（开关月历 / 滚轮 / 文案换行）后重新定位。
+        var observer = null
+        if (typeof ResizeObserver === 'function' && cardRef.current) {
+          observer = new ResizeObserver(function () { place() })
+          observer.observe(cardRef.current)
+        }
+        return function () {
+          cancelAnimationFrame(frame)
+          window.removeEventListener('resize', place)
+          if (observer) observer.disconnect()
+        }
       }, [props.anchor])
 
       return h('div', {
         className: 'psx-pop',
-        style: { left: pos ? pos.left : -9999, top: pos ? pos.top : -9999, width: pos ? pos.width : POPOVER_WIDTH },
+        style: {
+          left: pos ? pos.left : -9999,
+          top: pos ? pos.top : -9999,
+          width: pos ? pos.width : POPOVER_WIDTH,
+          maxHeight: pos ? pos.maxHeight : undefined,
+        },
         ref: cardRef,
       }, props.children)
     }
 
     // ---------------------------------------------------------------- composer control
+    /**
+     * 打开卡片（按钮与悬浮按钮共用）。只开不关：关闭靠 Esc / 点外部 / 右上角 ×。
+     * 开关式遇到"状态说开着但没渲染"会吃掉一次点击，看起来像按钮失灵。
+     */
+    function openCard(anchor) {
+      var rendered = false
+      try { rendered = !!document.querySelector('.psx-pop') } catch (e) { rendered = false }
+      try {
+        console.info('[prompt-scheduler] button click', {
+          open: !!store.state.open,
+          rendered: rendered,
+          timer: store.state.timer ? store.state.timer.fireAtMs : null,
+          firing: engine.firing,
+        })
+      } catch (e) { /* no console */ }
+      syncTimer()
+      patch({
+        open: true,
+        // 锚点绝不能是 null：null 会让卡片停在视口外（left/top = -9999）。
+        anchor: anchor || composerAnchorRect(),
+      })
+    }
+
+    /** 按钮外观（槽位内与悬浮层共用同一份，避免两处样式漂移）。 */
+    function renderButtonFace(props) {
+      var label = props.armed ? props.t('buttonArmed') : props.t('button')
+      return h('button', {
+        className: 'psx-btn',
+        'data-dsh-prompt-scheduler': 'button',
+        type: 'button',
+        title: label,
+        'aria-label': label,
+        'aria-haspopup': 'dialog',
+        'aria-expanded': props.open ? 'true' : 'false',
+        'data-open': props.open ? 'true' : 'false',
+        onClick: props.onClick,
+      }, ClockIcon(16), props.armed ? h('span', { className: 'psx-dot', 'aria-hidden': 'true' }) : null)
+    }
+
     function ComposerButton(props) {
       var t = useT()
       var state = useStore()
@@ -766,16 +880,6 @@ window.__ModuleLoader__.load({
       var openPopover = function (event) {
         // 每点必打一行：排查"点不动"时，有这行 = 我们收到了点击（问题在渲染/定位），
         // 没有这行 = 点击根本没到按钮（宿主把工具行禁用了）。别删，成本只有一行 console.
-        var rendered = false
-        try { rendered = !!document.querySelector('.psx-pop') } catch (e) { rendered = false }
-        try {
-          console.info('[prompt-scheduler] button click', {
-            open: !!store.state.open,
-            rendered: rendered,
-            timer: store.state.timer ? store.state.timer.fireAtMs : null,
-            firing: engine.firing,
-          })
-        } catch (e) { /* no console */ }
         var anchor = null
         try {
           var btnRect = event.currentTarget.getBoundingClientRect()
@@ -789,43 +893,48 @@ window.__ModuleLoader__.load({
         } catch (e) {
           anchor = null
         }
-        syncTimer()
-        // 只开不关：关闭靠 Esc / 点外部 / 卡片右上角 ×。
-        // 开关式遇到"状态说开着但没渲染"就会吃掉一次点击，看起来像按钮失灵。
-        patch({
-          open: true,
-          sessionId: sessionId,
-          draft: draft,
-          // 万一取不到矩形也绝不能给 null：null 会让卡片停在视口外（left/top = -9999）。
-          anchor: anchor || composerAnchorRect(),
-        })
+        openCard(anchor)
       }
 
       var armed = !!(state.timer && state.sessionId === sessionId)
-      var label = armed ? t('buttonArmed') : t('button')
-      return h('button', {
-        ref: btnRef,
-        className: 'psx-btn',
-        'data-dsh-prompt-scheduler': 'button',
-        type: 'button',
-        title: label,
-        'aria-label': label,
-        'aria-haspopup': 'dialog',
-        'aria-expanded': state.open ? 'true' : 'false',
-        'data-open': state.open ? 'true' : 'false',
-        onClick: openPopover,
-      }, ClockIcon(16), armed ? h('span', { className: 'psx-dot', 'aria-hidden': 'true' }) : null)
+      // dsh 的 composer 右侧顺序是 input.right → input.model（模型选择）→ input.activity → 发送键，
+      // 槽位里的按钮永远在模型选择左边。能锚定到发送键时就让悬浮按钮接管（见 startEngine），
+      // 这里保留组件是为了继续同步 sessionId / draft / phase，并在锚定失败时兜底显示。
+      if (engine.anchored) return null
+      return renderButtonFace({ t: t, armed: armed, open: !!state.open, onClick: openPopover })
     }
 
     // ---------------------------------------------------------------- popover
     function OverlayHost() {
       var state = useStore()
       var t = useT()
-      if (!state.open) return null
+
+      // 悬浮时钟按钮：dsh 的 composer 右侧顺序决定了槽位按钮只能在模型选择左边，
+      // 要"紧挨发送键"就必须放到 overlay 层，按发送键的实时矩形锚定。
+      var floating = null
+      if (engine.anchored && state.buttonRect) {
+        var rect = state.buttonRect
+        floating = h('div', {
+          className: 'psx-float',
+          style: {
+            left: Math.max(0, rect.left - FLOAT_GAP - 28) + 'px',
+            top: (rect.top + (rect.height - 28) / 2) + 'px',
+          },
+        }, renderButtonFace({
+          t: t,
+          armed: !!(state.timer && state.sessionId),
+          open: !!state.open,
+          onClick: function () { openCard(composerAnchorRect()) },
+        }))
+      }
+      if (!state.open) return floating
+
       // 锚点缺失时给一个兜底位置，卡片宁可位置不完美，也不能渲染到视口外。
       var anchor = state.anchor || composerAnchorRect()
-      return h(PopoverPosition, { anchor: anchor },
-        h('div', { className: 'psx-card', role: 'dialog', 'aria-modal': 'false', 'aria-label': t('title'), 'data-dsh-prompt-scheduler': 'card' }, h(ScheduleCard))
+      return h('div', null, floating,
+        h(PopoverPosition, { anchor: anchor },
+          h('div', { className: 'psx-card', role: 'dialog', 'aria-modal': 'false', 'aria-label': t('title'), 'data-dsh-prompt-scheduler': 'card' }, h(ScheduleCard))
+        )
       )
     }
 
