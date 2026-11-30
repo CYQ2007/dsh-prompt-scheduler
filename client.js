@@ -20,7 +20,6 @@ window.__ModuleLoader__.load({
     var API_PREFIX = '/__dsh-prompt-scheduler'
     var HEADER = { 'x-dsh-prompt-scheduler': '1' }
     var POPOVER_WIDTH = 320
-    var FLOAT_GAP = 6
     var EDGE = 8
     // 轮询只负责"对账"（另一个标签页/工具改了定时、或页面睡醒后补一次）。
     // 定时精度由本地 setTimeout 保证，所以没有定时时完全不需要 5 秒一次：
@@ -149,11 +148,10 @@ window.__ModuleLoader__.load({
       '@media (hover: hover){.psx-btn:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}}' +
       '.psx-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:1px}' +
       '.psx-btn::after{content:"";position:absolute;inset:-8px;border-radius:999px}.psx-btn[data-open="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}' +
-      '.psx-float{position:fixed;z-index:1200;display:grid;place-items:center}' +
       '.psx-dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-base);pointer-events:none}' +
       '.psx-pop{position:fixed;z-index:1200;display:flex}' +
       '.psx-pop>.psx-card{max-height:100%}' +
-      '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px;animation:psx-in .12s cubic-bezier(.2,.8,.2,1);border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
+      '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px;animation:psx-in .1s ease-out;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
       '.psx-head{display:flex;align-items:center;justify-content:space-between;gap:8px}' +
       '.psx-title{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary)}' +
       '.psx-iconbtn{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}' +
@@ -182,11 +180,11 @@ window.__ModuleLoader__.load({
       '@media (hover: hover){.psx-cal-day:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}}' +
       '.psx-cal-day[aria-selected="true"]{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}' +
       '.psx-cal-day[data-today="true"]{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}' +
-      '.psx-wheel{display:flex;gap:8px;height:96px;position:relative}' +
-      '.psx-wheel::before{content:"";position:absolute;left:0;right:0;top:32px;height:32px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));pointer-events:none;z-index:0}' +
-      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:32px 0;position:relative;z-index:1;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}' +
+      '.psx-wheel{display:flex;gap:6px;height:84px;position:relative}' +
+      '.psx-wheel::before{content:"";position:absolute;left:2px;right:2px;top:28px;height:28px;border-radius:var(--dsw-radius-sm,6px);border-top:0.5px solid var(--dsw-alias-border-l4);border-bottom:0.5px solid var(--dsw-alias-border-l4);pointer-events:none;z-index:0}' +
+      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:28px 0;position:relative;z-index:1;-webkit-mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent)}' +
       '.psx-wheel-col::-webkit-scrollbar{display:none}' +
-      '.psx-wheel-item{display:grid;place-items:center;height:32px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;scroll-snap-align:center;font-variant-numeric:tabular-nums;width:100%}' +
+      '.psx-wheel-item{display:grid;place-items:center;height:28px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;scroll-snap-align:center;font-variant-numeric:tabular-nums;width:100%}' +
       '.psx-wheel-item[aria-selected="true"]{color:var(--dsw-alias-label-primary);font-weight:600}' +
       '.psx-wheel-foot{display:flex;justify-content:flex-end;margin-top:6px}' +
       '.psx-chip{display:inline-flex;align-items:center;padding:1px 7px;border:0;border-radius:999px;font-size:11px;line-height:16px;font-weight:500;white-space:nowrap}' +
@@ -204,7 +202,7 @@ window.__ModuleLoader__.load({
       '.psx-msg{font-size:12px;line-height:17px}' +
       '.psx-msg.err{color:var(--dsw-alias-state-error-primary)}' +
       '.psx-msg.ok{color:var(--dsw-alias-state-success-primary)}' +
-      '@keyframes psx-in{from{opacity:0;transform:translateY(4px) scale(.985)}to{opacity:1;transform:none}}' +
+      '@keyframes psx-in{from{opacity:0;transform:scale(.99)}to{opacity:1;transform:none}}' +
       '@media (prefers-reduced-motion: reduce){.psx-btn,.psx-iconbtn,.psx-btn-ghost,.psx-btn-primary{transition:none}.psx-card{animation:none}}' +
       // Touch layouts: dsh's responsive rules put a 16px floor on text fields
       // under a coarse pointer (iOS focus zoom) and keep tap targets generous.
@@ -460,9 +458,6 @@ window.__ModuleLoader__.load({
       pollTimer: null,
       syncing: null,
       syncQueued: false,
-      anchored: false,
-      buttonRect: null,
-      anchorTimer: null,
     }
 
     /**
@@ -655,48 +650,6 @@ window.__ModuleLoader__.load({
       ctx.effect(function () {
         schedulePoll(0)
 
-        /**
-         * 把时钟按钮锚定到发送键左侧。
-         * dsh composer 右侧顺序是 input.right → input.model → input.activity → 发送键，
-         * 槽位里拿不到"紧挨发送键"的位置，所以这里每 500ms 读一次发送键矩形，
-         * 由 overlay 层的悬浮按钮落位；读不到发送键（无会话/只读态）就退回槽位按钮。
-         */
-        function refreshAnchor() {
-          if (document.hidden) return
-          var button = labelledSendButton(document)
-          var card = composerCard()
-          var rect = null
-          if (button && card) {
-            try { rect = button.getBoundingClientRect() } catch (e) { rect = null }
-          }
-          if (!rect || !rect.width) {
-            if (engine.anchored) {
-              engine.anchored = false
-              engine.buttonRect = null
-              patch({ buttonRect: null })
-            }
-            return
-          }
-          var next = { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
-          var prev = engine.buttonRect
-          var moved = !prev ||
-            Math.abs(prev.left - next.left) > 0.5 ||
-            Math.abs(prev.top - next.top) > 0.5 ||
-            Math.abs(prev.height - next.height) > 0.5
-          if (!engine.anchored || moved) {
-            engine.anchored = true
-            engine.buttonRect = next
-            patch({ buttonRect: next })
-          }
-        }
-        // 和轮询一样用 setTimeout 链（静态检查禁止 setInterval，避免节奏被锁死）。
-        function anchorTick() {
-          refreshAnchor()
-          engine.anchorTimer = setTimeout(anchorTick, 500)
-        }
-        refreshAnchor()
-        engine.anchorTimer = setTimeout(anchorTick, 500)
-
         function onVisible() {
           if (document.hidden) return
           // Self-heal: state says open but no card is mounted (a render threw, or the
@@ -705,7 +658,6 @@ window.__ModuleLoader__.load({
           try {
             if (store.state.open && !document.querySelector('.psx-pop')) patch({ open: false })
           } catch (e) { /* no document */ }
-          refreshAnchor()
           syncTimer()
         }
         document.addEventListener('visibilitychange', onVisible)
@@ -713,7 +665,6 @@ window.__ModuleLoader__.load({
         return function () {
           clearEngineTimer()
           if (engine.pollTimer !== null) { clearTimeout(engine.pollTimer); engine.pollTimer = null }
-          if (engine.anchorTimer !== null) { clearTimeout(engine.anchorTimer); engine.anchorTimer = null }
           document.removeEventListener('visibilitychange', onVisible)
           window.removeEventListener('focus', onVisible)
         }
@@ -743,7 +694,9 @@ window.__ModuleLoader__.load({
       var posRef = React.useRef(null)
       var cardRef = React.useRef(null)
 
-      React.useEffect(function () {
+      // layout effect：位置在浏览器绘制之前算好，避免"先出现在错误位置再跳过去"。
+      var useLayout = React.useLayoutEffect || React.useEffect
+      useLayout(function () {
         function place() {
           var anchor = props.anchor
           var el = cardRef.current
@@ -760,13 +713,10 @@ window.__ModuleLoader__.load({
           var spaceAbove = anchor.top - EDGE * 2
           var spaceBelow = viewportHeight - anchor.bottom - EDGE * 2
 
-          // 默认选空间更大的一侧；如果上一次选的那侧仍然放得下，就保持不动（滞回，避免来回翻）。
-          var below = spaceBelow >= spaceAbove
-          var prev = posRef.current
-          if (prev && typeof prev.below === 'boolean') {
-            var fitsPreferred = prev.below ? spaceBelow >= Math.min(contentHeight, spaceAbove) : spaceAbove >= Math.min(contentHeight, spaceBelow)
-            if (fitsPreferred) below = prev.below
-          }
+          // 卡片永远优先放在锚点**上方**（composer 在窗口底部，这是 dsh 自己的弹出方向）。
+          // 只有上方连一张可用高度的小卡片都放不下时，才翻到下方——
+          // 这样展开月历/滚轮时内容变高不会改变选边，也就不会再出现"先下后上"的弹跳。
+          var below = spaceAbove < Math.min(contentHeight, 200);
 
           var available = Math.max(120, below ? spaceBelow : spaceAbove)
           var height = Math.min(contentHeight, available)
@@ -775,8 +725,9 @@ window.__ModuleLoader__.load({
             : Math.max(EDGE, anchor.top - EDGE - height)
           var maxHeight = Math.min(available, viewportHeight - EDGE * 2)
 
-          var next = { left: left, top: top, width: width, maxHeight: maxHeight, below: below }
-          if (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.top - next.top) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.maxHeight - next.maxHeight) < 0.5 && prev.below === next.below) return
+          var next = { left: left, top: top, width: width, maxHeight: maxHeight }
+          var prev = posRef.current
+          if (prev && Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.top - next.top) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.maxHeight - next.maxHeight) < 0.5) return
           posRef.current = next
           setPos(next)
         }
@@ -812,6 +763,7 @@ window.__ModuleLoader__.load({
           top: pos ? pos.top : -9999,
           width: pos ? pos.width : POPOVER_WIDTH,
           maxHeight: pos ? pos.maxHeight : undefined,
+          visibility: pos ? 'visible' : 'hidden',
         },
         ref: cardRef,
       }, props.children)
@@ -920,10 +872,9 @@ window.__ModuleLoader__.load({
       }
 
       var armed = !!(state.timer && state.sessionId === sessionId)
-      // dsh 的 composer 右侧顺序是 input.right → input.model（模型选择）→ input.activity → 发送键，
-      // 槽位里的按钮永远在模型选择左边。能锚定到发送键时就让悬浮按钮接管（见 startEngine），
-      // 这里保留组件是为了继续同步 sessionId / draft / phase，并在锚定失败时兜底显示。
-      if (engine.anchored) return null
+      // 位置说明：dsh composer 右侧顺序固定为 input.right → input.model → input.activity → 发送键，
+      // 槽位按钮必然在模型选择左边。曾尝试放到 overlay 层锚定发送键，但与语音输入按钮重合，已撤回
+      // （见 DECISIONS D18）——位置由宿主决定，插件不抢。
       return renderButtonFace({ t: t, armed: armed, open: !!state.open, onClick: openPopover })
     }
 
@@ -931,40 +882,18 @@ window.__ModuleLoader__.load({
     function OverlayHost() {
       var state = useStore()
       var t = useT()
-
-      // 悬浮时钟按钮：dsh 的 composer 右侧顺序决定了槽位按钮只能在模型选择左边，
-      // 要"紧挨发送键"就必须放到 overlay 层，按发送键的实时矩形锚定。
-      var floating = null
-      if (engine.anchored && state.buttonRect) {
-        var rect = state.buttonRect
-        floating = h('div', {
-          className: 'psx-float',
-          style: {
-            left: Math.max(0, rect.left - FLOAT_GAP - 28) + 'px',
-            top: (rect.top + (rect.height - 28) / 2) + 'px',
-          },
-        }, renderButtonFace({
-          t: t,
-          armed: !!(state.timer && state.sessionId),
-          open: !!state.open,
-          onClick: function () { openCard(composerAnchorRect()) },
-        }))
-      }
-      if (!state.open) return floating
-
+      if (!state.open) return null
       // 锚点缺失时给一个兜底位置，卡片宁可位置不完美，也不能渲染到视口外。
       var anchor = state.anchor || composerAnchorRect()
-      return h('div', null, floating,
-        h(PopoverPosition, { anchor: anchor },
-          h('div', { className: 'psx-card', role: 'dialog', 'aria-modal': 'false', 'aria-label': t('title'), 'data-dsh-prompt-scheduler': 'card' }, h(ScheduleCard))
-        )
+      return h(PopoverPosition, { anchor: anchor },
+        h('div', { className: 'psx-card', role: 'dialog', 'aria-modal': 'false', 'aria-label': t('title'), 'data-dsh-prompt-scheduler': 'card' }, h(ScheduleCard))
       )
     }
 
     // ---------------------------------------------------------------- date / time pickers
     // 原生 <input type="date"/"time"> 的弹层由浏览器绘制，圆角与密度和 dsh 不一致；
     // 这里自绘：日期=月历网格，时间=两列 scroll-snap 滚轮，样式全部走 dsh token。
-    var WHEEL_ITEM = 32
+    var WHEEL_ITEM = 28
 
     function pad2s(n) { return (n < 10 ? '0' : '') + n }
 

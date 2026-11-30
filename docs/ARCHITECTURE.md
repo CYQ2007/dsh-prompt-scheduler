@@ -50,23 +50,22 @@
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-## 按钮位置：为什么放在 overlay 而不是槽位里
+## 按钮位置：留在宿主槽位里
 
 dsh 的 composer 右侧顺序（源码级事实）是：
 
 ```
 trailing
  ├── standardControls
- │    ├── renderSlot('conversation.input.right')   ← 插件槽位
+ │    ├── renderSlot('conversation.input.right')   ← 插件槽位（时钟按钮在这里）
  │    └── renderSlot('conversation.input.model')   ← 模型选择
- ├── renderSlot('conversation.input.activity')     ← 活动指示
- └── 发送/停止按钮
+ ├── renderSlot('conversation.input.activity')
+ └── 语音 / 发送·停止按钮
 ```
 
-所以槽位里的按钮**一定在模型选择左边**，没有任何槽位位于"模型选择与发送键之间"。
-要"紧挨发送键"只能放到 overlay 层：每 500ms 读一次发送键矩形，按 `left - 34px` 定位；
-槽位组件仍然注册（用于同步 `sessionId` / `draft` / `phase`），锚定成功时渲染 null，
-找不到发送键时兜底显示（见 DECISIONS D17）。
+槽位按钮必然在模型选择左边；**我们曾经把它放到 overlay 层锚定发送键，结果与语音按钮重合，已撤回**
+（DECISIONS D17 → D18）。结论：**位置交给宿主**，插件只保证卡片从 composer 卡片上方弹出、
+不被视口截断。
 
 ## 关键设计决定
 

@@ -164,23 +164,20 @@ async function mount(window, Component, props) {
 
 const inputProps = (draft) => (selector) => selector({ draft, phase: 'plain' })
 
-/**
- * 挂两半：槽位组件现在在"能锚定到发送键"时渲染 null（只负责同步 sessionId/draft/phase），
- * 真正可点的按钮由 overlay 层的悬浮按钮提供（紧挨发送键）。
- */
-async function mountAll(window, registered, props) {
+/** 挂两半：槽位按钮（composer 里）+ overlay（卡片）。 */
+async function mountBoth(window, registered, props) {
   const slot = await mount(window, registered.get('conversation.input.right'), props)
-  const host = window.document.createElement('div')
-  window.document.body.appendChild(host)
-  const root = createRoot(host)
+  const overlayHost = window.document.createElement('div')
+  window.document.body.appendChild(overlayHost)
+  const overlayRoot = createRoot(overlayHost)
   await React.act(async () => {
-    root.render(React.createElement(registered.get('shell.overlay')))
+    overlayRoot.render(React.createElement(registered.get('shell.overlay')))
   })
   await sleep(40)
-  return { slot, root }
+  return { host: slot.host, overlayRoot }
 }
 
-const floatButton = (window) => window.document.querySelector('.psx-float .psx-btn')
+const buttonOf = (window) => window.document.querySelector('.psx-btn')
 
 /**
  * 有状态的 Host 桩：/timer/clear 之后 /timer 必须返回 null。
@@ -239,9 +236,9 @@ test('两个槽位的组件都能渲染（含"已定时"视图，曾经在这里
   assert.equal(typeof overlay, 'function', 'overlay 组件应已注册')
 
   // 未定时 + 已定时两种状态都要渲染一遍（React #130 只会在 armed 视图触发）。
-  await mountAll(window, registered, { sessionId: 's-armed', useInput: inputProps('hello') })
+  await mountBoth(window, registered, { sessionId: 's-armed', useInput: inputProps('hello') })
   await tick(60)
-  const label = floatButton(window)?.getAttribute('aria-label')
+  const label = buttonOf(window)?.getAttribute('aria-label')
   assert.ok(
     label && /已定时|later|自动/i.test(label),
     `已定时视图应渲染出按钮，实际 aria-label=${label}`,
@@ -251,9 +248,9 @@ test('两个槽位的组件都能渲染（含"已定时"视图，曾经在这里
 test('点按钮打开卡片，再点收起', async (t) => {
   t.after(closeAll)
   const { window, registered } = boot(baseHandlers(null))
-  await mountAll(window, registered, { sessionId: 's-card', useInput: inputProps('hello') })
+  await mountBoth(window, registered, { sessionId: 's-card', useInput: inputProps('hello') })
 
-  const button = floatButton(window)
+  const button = buttonOf(window)
   assert.ok(button, '悬浮按钮应渲染出来（紧挨发送键）')
 
   // 点击不包在 act 里：act 会把 rAF/定时器链路一起排空，在这个 harness 里曾导致无限排空。
@@ -274,10 +271,10 @@ test('点按钮打开卡片，再点收起', async (t) => {
 test('自定义模式：月历选日期、滚轮选时间', async (t) => {
   t.after(closeAll)
   const { window, registered } = boot(baseHandlers(null))
-  await mountAll(window, registered, { sessionId: 's-pick', useInput: inputProps('hello') })
+  await mountBoth(window, registered, { sessionId: 's-pick', useInput: inputProps('hello') })
 
   const click = (node) => node.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-  click(floatButton(window))
+  click(buttonOf(window))
   await sleep(80)
   assert.ok(window.document.querySelector('.psx-pop'), '卡片应打开')
 
