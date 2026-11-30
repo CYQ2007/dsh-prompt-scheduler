@@ -9,7 +9,6 @@ and what leaves the composer is **whatever is in it at that moment**.
 
 中文: [README.md](README.md)
 
-![A clock button beside the send button, with a small card above it showing an armed timer](docs/preview.svg)
 
 ## What it does
 

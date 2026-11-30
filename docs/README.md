@@ -11,7 +11,6 @@
 | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | 双语 / bilingual | 行为准则 |
 | [SECURITY.md](../SECURITY.md) | 中文正文 + English summary | 漏洞报告方式、安全边界 |
 | [CHANGELOG.md](../CHANGELOG.md) | — | 每个版本改了什么 |
-| `docs/DETAIL.md` / `docs/DETAIL.zh.md` | — | 插件详情页（dsh 插件管理里显示的图与说明） |
 
 ## Maintainer（维护者内部记录）
 
@@ -31,6 +30,6 @@
 
 ## 阅读顺序建议
 
-- **想用插件**：README → `docs/DETAIL.zh.md`
+- **想用插件**：README
 - **想贡献代码**：CONTRIBUTING → ARCHITECTURE → PROGRESS（了解现状）
 - **接手维护**：PROGRESS → MAINTAINING → DECISIONS → RELEASING

@@ -150,6 +150,8 @@ window.__ModuleLoader__.load({
       '.psx-btn::after{content:"";position:absolute;inset:-8px;border-radius:999px}.psx-btn[data-open="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}' +
       '.psx-dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-base);pointer-events:none}' +
       '.psx-pop{position:fixed;z-index:1200;display:flex}' +
+      '.psx-card{cursor:grab}' +
+      '.psx-card[data-dragging="true"]{cursor:grabbing;user-select:none}' +
       '.psx-pop>.psx-card{max-height:100%}' +
       '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px;animation:psx-in .1s ease-out;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
       '.psx-head{display:flex;align-items:center;justify-content:space-between;gap:8px}' +
@@ -693,6 +695,8 @@ window.__ModuleLoader__.load({
       var [pos, setPos] = React.useState(null)
       var posRef = React.useRef(null)
       var cardRef = React.useRef(null)
+      var [drag, setDrag] = React.useState({ x: 0, y: 0 })
+      var dragRef = React.useRef(null)
 
       // layout effect：位置在浏览器绘制之前算好，避免"先出现在错误位置再跳过去"。
       var useLayout = React.useLayoutEffect || React.useEffect
@@ -768,8 +772,53 @@ window.__ModuleLoader__.load({
         }
       }, [props.anchor])
 
+      // 整卡拖拽：卡片默认贴着 composer，但允许用户把它拖开（避免挡住正文/草稿）。
+      // 交互元素（按钮/输入框/滚轮/面板/分段）不参与拖拽，否则会误拖。
+      function onPointerDown(event) {
+        if (event.pointerType === 'mouse' && event.button !== 0) return
+        var target = event.target
+        if (target instanceof Element) {
+          if (target.closest('button, input, .psx-wheel-col, .psx-panel, .psx-seg, .psx-field')) return
+          // 触摸时只允许从标题栏拖，避免和滚动冲突
+          if (event.pointerType === 'touch' && !target.closest('.psx-head')) return
+        }
+        var el = cardRef.current
+        if (!el) return
+        var rect = el.getBoundingClientRect()
+        dragRef.current = {
+          startX: event.clientX,
+          startY: event.clientY,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          baseX: drag.x,
+          baseY: drag.y,
+        }
+        el.setAttribute('data-dragging', 'true')
+        try { el.setPointerCapture(event.pointerId) } catch (e) { /* ignore */ }
+      }
+      function onPointerMove(event) {
+        var state = dragRef.current
+        var el = cardRef.current
+        if (!state || !el) return
+        var left = Math.min(Math.max(EDGE, state.left + (event.clientX - state.startX)), Math.max(EDGE, (window.innerWidth || 1024) - state.width - EDGE))
+        var top = Math.min(Math.max(EDGE, state.top + (event.clientY - state.startY)), Math.max(EDGE, (window.innerHeight || 768) - state.height - EDGE))
+        setDrag({ x: state.baseX + (left - state.left), y: state.baseY + (top - state.top) })
+        if (event.cancelable) event.preventDefault()
+      }
+      function onPointerUp() {
+        dragRef.current = null
+        var el = cardRef.current
+        if (el) el.removeAttribute('data-dragging')
+      }
+
       return h('div', {
         className: 'psx-pop',
+        onPointerDown: onPointerDown,
+        onPointerMove: onPointerMove,
+        onPointerUp: onPointerUp,
+        onPointerCancel: onPointerUp,
         style: {
           left: pos ? pos.left : -9999,
           width: pos ? pos.width : POPOVER_WIDTH,
@@ -777,6 +826,7 @@ window.__ModuleLoader__.load({
           top: pos && pos.edge === 'top' ? pos.offset : 'auto',
           bottom: pos && pos.edge === 'bottom' ? pos.offset : 'auto',
           visibility: pos ? 'visible' : 'hidden',
+          transform: drag.x === 0 && drag.y === 0 ? undefined : 'translate3d(' + drag.x + 'px,' + drag.y + 'px,0)',
         },
         ref: cardRef,
       }, props.children)
@@ -1018,6 +1068,11 @@ window.__ModuleLoader__.load({
         var total = Math.floor(el.scrollHeight / WHEEL_ITEM)
         return Math.max(0, Math.min(Math.round(el.scrollTop / WHEEL_ITEM), Math.max(0, total - 1)))
       }
+
+      // 滚动/点选让 hour/minute 变化后，立刻把值回给卡片（上方时间实时更新，不必等"确定"）。
+      React.useEffect(function () {
+        if (props.onChange) props.onChange(pad2s(hour) + ':' + pad2s(minute))
+      }, [hour, minute])
 
       React.useEffect(function () {
         if (hourRef.current) hourRef.current.scrollTop = initialHour * WHEEL_ITEM
@@ -1392,6 +1447,8 @@ window.__ModuleLoader__.load({
                   key: 'wheel',
                   t: t,
                   value: displayTime,
+                  // 滚动即改值：上方时间与"接下来会设成几点"实时一致。
+                  onChange: function (value) { setTime(value); setError(''); setOk('') },
                   onPick: function (value) { setTime(value); setPicker(''); setError(''); setOk('') },
                   onClose: function () { setPicker('') },
                 })

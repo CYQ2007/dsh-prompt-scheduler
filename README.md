@@ -8,7 +8,6 @@
 
 English: [README.en.md](README.en.md)
 
-![发送按钮旁的时钟按钮，上方浮出已设定时的小卡片](docs/preview.svg)
 
 ## 它做什么
 
@@ -168,7 +167,6 @@ lib/util.js           失败表达 {ok,code,message} / 清理 / 日志
 client.js             浏览器端：时钟按钮 + 小卡片 + 到点按发送 + 结局回报 + 多标签页协调
 cordis.patch.yml      bundle patch + 默认 config
 locale/{zh,en}.json   插件管理页标题/描述/详情页
-docs/DETAIL*.md       插件详情页（一行图 + 预览 SVG）
 test/                 单测（time / peak / host-smoke）
 scripts/              语法检查 / client 静态检查 / 包清单检查
 ```
