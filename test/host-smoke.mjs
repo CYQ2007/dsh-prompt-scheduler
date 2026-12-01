@@ -375,6 +375,21 @@ async function main() {
     checkEqual('/timer 空会话', [emptyTimer.body?.ok, emptyTimer.body?.timer], [true, null])
     checkEqual('/timer 返回 nowMs', emptyTimer.body?.nowMs, nowMs)
     checkEqual('/timer 缺 sessionId -> invalid_session', (await callRoute(handler, '/timer', {})).body?.code, 'invalid_session')
+    checkEqual('/timer 空会话时 otherTimers 为空数组', Array.isArray(emptyTimer.body?.otherTimers) && emptyTimer.body.otherTimers.length === 0, true)
+
+    // 其他会话的定时：/timer 只返回本会话的 timer，但会把别的会话列进 otherTimers（避免静默消失）
+    await callRoute(handler, '/timer/set', { sessionId: 'sess-other', when: 'now' })
+    const viewForA = await callRoute(handler, '/timer', { sessionId: 'sess-a' })
+    checkEqual('/timer 不串会话', viewForA.body?.timer?.fireAtMs, undefined)
+    checkEqual('/timer otherTimers 列出别的会话', viewForA.body?.otherTimers?.[0]?.sessionId, 'sess-other')
+    const viewForOther = await callRoute(handler, '/timer', { sessionId: 'sess-other' })
+    checkEqual(
+      '/timer otherTimers 不含自己',
+      (viewForOther.body?.otherTimers ?? []).some((item) => item.sessionId === 'sess-other'),
+      false,
+    )
+    await callRoute(handler, '/timer/clear', { sessionId: 'sess-other' })
+
 
     const setOffPeak = await callRoute(handler, '/timer/set', { sessionId: 'sess-a', when: 'offpeak' })
     console.log('[smoke] /timer/set when=offpeak =', JSON.stringify(setOffPeak.body))

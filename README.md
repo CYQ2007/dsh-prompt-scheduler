@@ -59,6 +59,7 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 | 到点时**已过期超过 5 分钟** | 不补发，直接取消（避免把过期内容发出去） |
 | 到点前**你自己手动发了** | 定时立即取消 |
 | **页面关闭 / 电脑睡眠** | 定时不会触发（发送动作发生在浏览器里） |
+| **在别的会话里设的定时** | **不会执行**（发送只发生在当前打开的会话）；卡片会明确提示"其他会话还有定时" |
 | 同一会话**再次设定** | 覆盖上一条 |
 | 多个标签页设了同一时刻 | 只有先到的那一个按发送 |
 | 模型请求正在跑 | 发送会排队，等这一轮结束后发出 |
@@ -116,7 +117,7 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 ```
 
 `outcome` 的含义：`sent`（发出去了，`method` 是点按钮还是派发 Enter）/ `press-failed`（两种方式都没打中，
-5 秒后重试）/ `skipped-empty`（到点输入框空）/ `skipped-overdue`（过期太久）/ `claimed-elsewhere`（另一个标签页发的）。
+5 秒后重试）/ `skipped-empty`（到点输入框空）/ `skipped-overdue`（过期太久）/ `claimed-elsewhere`（另一个标签页发的）/ `skipped-inactive`（到点时页面停在别的会话，这条定时没有执行）。
 
 也可以在对话里直接问 agent：工具 `send_timer` 的 `action:"log"` 就是读这个文件。
 浏览器 Console 里 `__psxPromptSchedulerDebug()` 会打印当前状态（`firing` / `open` / `overlayInDom` / `timer`）。

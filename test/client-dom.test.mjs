@@ -183,10 +183,10 @@ const buttonOf = (window) => window.document.querySelector('.psx-btn')
  * 有状态的 Host 桩：/timer/clear 之后 /timer 必须返回 null。
  * 否则客户端"清掉 → 下一轮轮询又读到同一条"会无限循环（第一版就是这样 OOM 的）。
  */
-function baseHandlers(timer) {
+function baseHandlers(timer, otherTimers = []) {
   let current = timer ?? null
   return (path) => {
-    if (path === '/timer') return { ok: true, timer: current, nowMs: Date.now() }
+    if (path === '/timer') return { ok: true, timer: current, otherTimers, nowMs: Date.now() }
     if (path === '/timer/clear') {
       current = null
       return { ok: true, cleared: true }
@@ -349,6 +349,23 @@ test('整卡可拖拽，松手/失焦后停止跟随', async (t) => {
   window.dispatchEvent(pointer('pointermove', { buttons: 1, clientX: 420, clientY: 420 }))
   await sleep(30)
   assert.equal(pop.style.transform, afterBlur, '失焦后不应继续跟随')
+})
+
+test('别的会话还有定时时，卡片明确提示不会被执行', async (t) => {
+  t.after(closeAll)
+  const future = Date.now() + 30 * 60 * 1000
+  const { window, registered, calls } = boot(
+    baseHandlers(null, [
+      { sessionId: 'sess-elsewhere', fireAtMs: future, fireAtLocal: { date: '2026-12-01', time: '23:30' }, phase: 'offpeak', createdAtMs: Date.now(), overdueMs: -1800000 },
+    ]),
+  )
+  await mountBoth(window, registered, { sessionId: 'sess-current', useInput: inputProps('hello') })
+  buttonOf(window).dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await sleep(120)
+
+  const warning = window.document.querySelector('.psx-other')
+  assert.ok(warning, '应显示"其他会话还有定时"的提示')
+  assert.match(warning.textContent, /其他会话|Other sessions/)
 })
 
 test('到点按发送：点中发送按钮并回报 sent + 清 deadline', async (t) => {

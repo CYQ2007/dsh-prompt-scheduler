@@ -80,6 +80,7 @@ window.__ModuleLoader__.load({
         day: ' 天',
         gapLeft: '（',
         gapRight: '后）',
+        othersPending: '其他会话还有 {n} 个定时（最近 {time}）——只有当前会话的定时会被执行。',
         pickDate: '选择日期',
         pickTime: '选择时间',
         confirmPick: '确定',
@@ -134,6 +135,7 @@ window.__ModuleLoader__.load({
         day: ' d',
         gapLeft: ' (',
         gapRight: ')',
+        othersPending: 'Other sessions still hold {n} timer(s) (next {time}); only the open session can be sent.',
         pickDate: 'Pick a date',
         pickTime: 'Pick a time',
         confirmPick: 'Done',
@@ -160,6 +162,7 @@ window.__ModuleLoader__.load({
       '.psx-iconbtn{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}' +
       '@media (hover: hover){.psx-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}}' +
       '.psx-muted{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
+      '.psx-other{color:var(--dsw-alias-state-warn-primary)}' +
       '.psx-armed{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px;line-height:18px}' +
       '.psx-armed>b{font-variant-numeric:tabular-nums;font-weight:600}' +
       '.psx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
@@ -252,7 +255,7 @@ window.__ModuleLoader__.load({
 
     // ---------------------------------------------------------------- store
     var store = {
-      state: { open: false, sessionId: null, draft: '', anchor: null, timer: null, rev: 0 },
+      state: { open: false, sessionId: null, draft: '', anchor: null, timer: null, otherTimers: [], rev: 0 },
       listeners: new Set(),
     }
     function patch(next) {
@@ -461,6 +464,7 @@ window.__ModuleLoader__.load({
       pollTimer: null,
       syncing: null,
       syncQueued: false,
+      reportedOthers: null,
     }
 
     /**
@@ -626,6 +630,31 @@ window.__ModuleLoader__.load({
      * 拉一次 Host 上的 deadline。并发调用会被合并成一次（点击、轮询、可见性经常撞在一起），
      * 返回 Promise 以便调用方接着调度。
      */
+    /**
+     * 属于别的会话、已经到点的定时：我们无法替它按发送（发送发生在**当前会话**的输入框里），
+     * 但至少要留一条明确的记录，而不是让它静默消失。每个 deadline 只报一次。
+     */
+    function reportStaleOthers(others) {
+      if (!others || others.length === 0) return
+      if (engine.reportedOthers === null) engine.reportedOthers = {}
+      var nowMs = Date.now()
+      for (var i = 0; i < others.length; i += 1) {
+        var item = others[i]
+        if (!item || !item.sessionId || !(item.fireAtMs <= nowMs)) continue
+        var key = item.sessionId + ':' + item.fireAtMs
+        if (engine.reportedOthers[key]) continue
+        engine.reportedOthers[key] = true
+        try {
+          callHost('/timer/report', {
+            sessionId: item.sessionId,
+            outcome: 'skipped-inactive',
+            fireAtMs: item.fireAtMs,
+            detail: 'deadline belongs to another session; press-send only affects the open session',
+          }).catch(function () { /* host half may be reloading */ })
+        } catch (e) { /* best effort */ }
+      }
+    }
+
     function syncTimer() {
       var sessionId = store.state.sessionId
       if (!sessionId) return Promise.resolve()
@@ -637,8 +666,10 @@ window.__ModuleLoader__.load({
       engine.syncing = callHost('/timer', { sessionId: sessionId }).then(function (data) {
         if (store.state.sessionId !== sessionId) return
         var timer = data && data.timer ? data.timer : null
-        patch({ timer: timer })
+        var others = data && Array.isArray(data.otherTimers) ? data.otherTimers : []
+        patch({ timer: timer, otherTimers: others })
         armEngine()
+        reportStaleOthers(others)
         if (timer && Date.now() >= timer.fireAtMs) fireNow('poll')
       }).catch(function () { /* host half may be reloading */ }).then(function () {
         engine.syncing = null
@@ -1365,6 +1396,7 @@ window.__ModuleLoader__.load({
         ? h('span', { className: phaseChipClass(customPhase.phase) }, phaseLabel(t, customPhase.phase))
         : null
 
+      var otherTimers = state.otherTimers || []
       var displayDate = date || (nextOffpeak ? String(nextOffpeak.date || '') : '')
       var displayTime = time || (nextOffpeak ? shortClock(nextOffpeak.time) : '')
 
@@ -1438,6 +1470,13 @@ window.__ModuleLoader__.load({
         armedLine ? null : h('p', { className: 'psx-muted', style: { margin: 0 } }, t('hint')),
         armedLine ? null : editorBody,
         armedLine ? null : detail,
+        // 别的会话还挂着定时：明确告知"不会被执行"，避免静默失效。
+        otherTimers.length > 0
+          ? h('p', { className: 'psx-muted psx-other', style: { margin: 0 } },
+              t('othersPending')
+                .replace('{n}', String(otherTimers.length))
+                .replace('{time}', clockOf(otherTimers[0].fireAtMs)))
+          : null,
         error ? h('p', { className: 'psx-msg err', role: 'alert', style: { margin: 0 } }, error) : null,
         ok ? h('p', { className: 'psx-msg ok', role: 'status', style: { margin: 0 } }, ok) : null,
         h('div', { className: 'psx-foot' },
