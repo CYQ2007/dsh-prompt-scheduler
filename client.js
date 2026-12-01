@@ -212,7 +212,7 @@ window.__ModuleLoader__.load({
       '@media (prefers-reduced-motion: reduce){.psx-btn,.psx-iconbtn,.psx-btn-ghost,.psx-btn-primary{transition:none}.psx-card{animation:none}}' +
       // Touch layouts: dsh's responsive rules put a 16px floor on text fields
       // under a coarse pointer (iOS focus zoom) and keep tap targets generous.
-      '@media (pointer: coarse){.psx-card{width:min(340px,calc(100vw - 20px));max-height:min(58vh,460px);padding:14px}.psx-input{height:40px;font-size:16px}.psx-field{height:40px;padding:0 12px;font-size:14px}.psx-cal-day{height:34px;font-size:14px}.psx-btn-primary,.psx-btn-ghost{height:40px;padding:0 16px;font-size:14px}.psx-seg>button{height:36px;font-size:13px}.psx-iconbtn{width:36px;height:36px}}'
+      '@media (pointer: coarse), (any-pointer: coarse){.psx-card{width:min(340px,calc(100vw - 20px));max-height:min(58vh,460px);padding:14px}.psx-input{height:40px;font-size:16px}.psx-field{height:40px;padding:0 12px;font-size:14px}.psx-cal-day{height:34px;font-size:14px}.psx-btn-primary,.psx-btn-ghost{height:40px;padding:0 16px;font-size:14px}.psx-seg>button{height:36px;font-size:13px}.psx-iconbtn{width:36px;height:36px}}'
 
     // ---------------------------------------------------------------- plugin context
     var pluginCtx = null

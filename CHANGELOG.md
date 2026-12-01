@@ -7,6 +7,18 @@
 
 暂无。
 
+## [0.6.12] - 2026-12-01
+
+### Changed
+
+- **触摸布局的媒体查询改为 `(pointer: coarse), (any-pointer: coarse)`**：为"触控板 + 触摸屏并存"的
+  设备（例如传闻中的触控 MacBook）做准备——这类设备的**主指针仍是鼠标**，`pointer: coarse`
+  不命中，只有 `any-pointer` 才知道还有触摸屏。命中后控件放大到 40px、输入框 16px、
+  卡片收窄到 340px。
+- 说明：插件不调用任何 Windows API，交互走标准 Pointer Events + `touch-action`，
+  因此平台无关；`navigator.vibrate` 在 macOS 不存在时静默跳过（见 docs/MOBILE.md）。
+
+
 ## [0.6.11] - 2026-12-01
 
 ### Fixed
