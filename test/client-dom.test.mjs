@@ -315,6 +315,42 @@ test('自定义模式：月历选日期、滚轮选时间', async (t) => {
   assert.match(fields()[1].textContent, /\d{2}:\d{2}/, '字段应显示 HH:MM')
 })
 
+test('整卡可拖拽，松手/失焦后停止跟随', async (t) => {
+  t.after(closeAll)
+  const { window, registered } = boot(baseHandlers(null))
+  await mountBoth(window, registered, { sessionId: 's-drag', useInput: inputProps('hello') })
+  buttonOf(window).dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await sleep(80)
+
+  const pop = window.document.querySelector('.psx-pop')
+  const card = window.document.querySelector('.psx-card')
+  assert.ok(pop && card, '卡片应打开')
+
+  const Pointer = window.PointerEvent || window.MouseEvent
+  const pointer = (type, init) => new Pointer(type, Object.assign({ bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse' }, init))
+  const start = pop.style.transform
+  card.dispatchEvent(pointer('pointerdown', { button: 0, buttons: 1, clientX: 300, clientY: 300 }))
+  window.dispatchEvent(pointer('pointermove', { buttons: 1, clientX: 340, clientY: 330 }))
+  await sleep(30)
+  const moving = pop.style.transform
+  assert.notEqual(moving, start, '拖动后应有位移')
+
+  // 松手后不再跟随
+  window.dispatchEvent(pointer('pointerup', { button: 0, buttons: 0, clientX: 340, clientY: 330 }))
+  const settled = pop.style.transform
+  window.dispatchEvent(pointer('pointermove', { buttons: 0, clientX: 600, clientY: 600 }))
+  await sleep(30)
+  assert.equal(pop.style.transform, settled, '松手后不应继续跟随')
+
+  // 窗口失焦也要结束拖拽（防止卡在"拖拽中"）
+  card.dispatchEvent(pointer('pointerdown', { button: 0, buttons: 1, clientX: 320, clientY: 320 }))
+  window.dispatchEvent(new window.Event('blur'))
+  const afterBlur = pop.style.transform
+  window.dispatchEvent(pointer('pointermove', { buttons: 1, clientX: 420, clientY: 420 }))
+  await sleep(30)
+  assert.equal(pop.style.transform, afterBlur, '失焦后不应继续跟随')
+})
+
 test('到点按发送：点中发送按钮并回报 sent + 清 deadline', async (t) => {
   t.after(closeAll)
   const fireAtMs = Date.now() + 150

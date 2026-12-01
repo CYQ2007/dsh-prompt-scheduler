@@ -150,7 +150,8 @@ window.__ModuleLoader__.load({
       '.psx-btn::after{content:"";position:absolute;inset:-8px;border-radius:999px}.psx-btn[data-open="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}' +
       '.psx-dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-bg-base);pointer-events:none}' +
       '.psx-pop{position:fixed;z-index:1200;display:flex}' +
-      '.psx-card{cursor:grab}' +
+      '.psx-card{cursor:grab;-webkit-app-region:no-drag}' +
+      '.psx-head{touch-action:none}' +
       '.psx-card[data-dragging="true"]{cursor:grabbing;user-select:none}' +
       '.psx-pop>.psx-card{max-height:100%}' +
       '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px;animation:psx-in .1s ease-out;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
@@ -184,7 +185,7 @@ window.__ModuleLoader__.load({
       '.psx-cal-day[data-today="true"]{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}' +
       '.psx-wheel{display:flex;gap:6px;height:84px;position:relative}' +
       '.psx-wheel::before{content:"";position:absolute;left:2px;right:2px;top:28px;height:28px;border-radius:var(--dsw-radius-sm,6px);border-top:0.5px solid var(--dsw-alias-border-l4);border-bottom:0.5px solid var(--dsw-alias-border-l4);pointer-events:none;z-index:0}' +
-      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:28px 0;position:relative;z-index:1;touch-action:none;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent)}' +
+      '.psx-wheel-col{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:28px 0;position:relative;z-index:1;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent)}' +
       '.psx-wheel-col::-webkit-scrollbar{display:none}' +
       '.psx-wheel-item{display:grid;place-items:center;height:28px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;scroll-snap-align:center;font-variant-numeric:tabular-nums;width:100%}' +
       '.psx-wheel-item[aria-selected="true"]{color:var(--dsw-alias-label-primary);font-weight:600}' +
@@ -772,20 +773,59 @@ window.__ModuleLoader__.load({
         }
       }, [props.anchor])
 
-      // 整卡拖拽：卡片默认贴着 composer，但允许用户把它拖开（避免挡住正文/草稿）。
-      // 交互元素（按钮/输入框/滚轮/面板/分段）不参与拖拽，否则会误拖。
+      // 整卡拖拽：默认贴着 composer，但允许拖开（避免挡住正文）。
+      // 用 window 级监听 + pointercancel/blur 兜底：元素级 pointer capture 在指针移出窗口
+      // （比如拖到标题栏）时可能收不到 pointerup，会卡在"拖拽中"状态，表现为
+      // "卡片拖不动、dsh 窗口开始被拖、叉叉也点不了"。
+      var dragState = React.useRef(null)
+      var dragListeners = React.useRef(null)
+
+      function finishDrag() {
+        var bound = dragListeners.current
+        if (bound) {
+          window.removeEventListener('pointermove', bound.move, true)
+          window.removeEventListener('pointerup', bound.up, true)
+          window.removeEventListener('pointercancel', bound.up, true)
+          window.removeEventListener('blur', bound.up)
+          dragListeners.current = null
+        }
+        dragState.current = null
+        var el = cardRef.current
+        if (el) el.removeAttribute('data-dragging')
+      }
+
+      React.useEffect(function () {
+        return function () { finishDrag() }
+      }, [])
+
+      function onDragMove(event) {
+        var state = dragState.current
+        var el = cardRef.current
+        if (!state || !el) return
+        if (event.pointerId !== undefined && state.pointerId !== undefined && event.pointerId !== state.pointerId) return
+        // 鼠标键已松开（可能发生在窗口外，收不到 pointerup）→ 结束拖拽。
+        if (event.pointerType === 'mouse' && event.buttons === 0) { finishDrag(); return }
+        var viewportWidth = window.innerWidth || 1024
+        var viewportHeight = window.innerHeight || 768
+        var left = Math.min(Math.max(EDGE, state.left + (event.clientX - state.startX)), Math.max(EDGE, viewportWidth - state.width - EDGE))
+        var top = Math.min(Math.max(EDGE, state.top + (event.clientY - state.startY)), Math.max(EDGE, viewportHeight - state.height - EDGE))
+        setDrag({ x: state.baseX + (left - state.left), y: state.baseY + (top - state.top) })
+        if (event.cancelable) event.preventDefault()
+      }
+
       function onPointerDown(event) {
         if (event.pointerType === 'mouse' && event.button !== 0) return
         var target = event.target
         if (target instanceof Element) {
           if (target.closest('button, input, .psx-wheel-col, .psx-panel, .psx-seg, .psx-field')) return
-          // 触摸时只允许从标题栏拖，避免和滚动冲突
+          // 触摸时从标题栏拖，其余区域留给滚动
           if (event.pointerType === 'touch' && !target.closest('.psx-head')) return
         }
         var el = cardRef.current
         if (!el) return
         var rect = el.getBoundingClientRect()
-        dragRef.current = {
+        dragState.current = {
+          pointerId: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
           left: rect.left,
@@ -796,29 +836,18 @@ window.__ModuleLoader__.load({
           baseY: drag.y,
         }
         el.setAttribute('data-dragging', 'true')
-        try { el.setPointerCapture(event.pointerId) } catch (e) { /* ignore */ }
-      }
-      function onPointerMove(event) {
-        var state = dragRef.current
-        var el = cardRef.current
-        if (!state || !el) return
-        var left = Math.min(Math.max(EDGE, state.left + (event.clientX - state.startX)), Math.max(EDGE, (window.innerWidth || 1024) - state.width - EDGE))
-        var top = Math.min(Math.max(EDGE, state.top + (event.clientY - state.startY)), Math.max(EDGE, (window.innerHeight || 768) - state.height - EDGE))
-        setDrag({ x: state.baseX + (left - state.left), y: state.baseY + (top - state.top) })
         if (event.cancelable) event.preventDefault()
-      }
-      function onPointerUp() {
-        dragRef.current = null
-        var el = cardRef.current
-        if (el) el.removeAttribute('data-dragging')
+        function up() { finishDrag() }
+        window.addEventListener('pointermove', onDragMove, true)
+        window.addEventListener('pointerup', up, true)
+        window.addEventListener('pointercancel', up, true)
+        window.addEventListener('blur', up)
+        dragListeners.current = { move: onDragMove, up: up }
       }
 
       return h('div', {
         className: 'psx-pop',
         onPointerDown: onPointerDown,
-        onPointerMove: onPointerMove,
-        onPointerUp: onPointerUp,
-        onPointerCancel: onPointerUp,
         style: {
           left: pos ? pos.left : -9999,
           width: pos ? pos.width : POPOVER_WIDTH,
@@ -1078,14 +1107,22 @@ window.__ModuleLoader__.load({
         if (hourRef.current) hourRef.current.scrollTop = initialHour * WHEEL_ITEM
         if (minuteRef.current) minuteRef.current.scrollTop = initialMinute * WHEEL_ITEM
 
-        // ① 滚动驱动选中：停下 80ms 后把最近的一行设为选中，高亮实时跟随滚动。
-        function bindScroll(el, setValue) {
+        /**
+         * 滚动驱动选中。这里**不接管**滚动：触摸惯性、鼠标滚轮、触控板全部交给浏览器原生处理，
+         * 我们只在滚动停下后把"最近一行"设为选中（并轻微震动）。
+         *
+         * 之前自己实现 pointer 拖拽 + 惯性，和浏览器原生滚动抢事件，
+         * 结果是触摸刨动卡顿、时间被夹到 00/59 —— 那套已删除。
+         */
+        function bindScroll(el, setValue, maxIndex) {
           if (!el) return function () {}
           var timer = null
           function onScroll() {
             if (timer !== null) clearTimeout(timer)
             timer = setTimeout(function () {
-              var index = indexOf(el)
+              // 用行高换算最近一行，并按实际项数夹紧（含 padding 时 scrollHeight 会多出上下留白，
+              // 不能用 scrollHeight / 行高 当上限，否则会夹成错误的 0 或最后一项）。
+              var index = Math.max(0, Math.min(Math.round(el.scrollTop / WHEEL_ITEM), maxIndex))
               setValue(function (prev) {
                 if (prev === index) return prev
                 haptic()
@@ -1100,75 +1137,11 @@ window.__ModuleLoader__.load({
           }
         }
 
-        // ② 指针拖拽 + 惯性：鼠标也能拖，松手后按速度衰减再吸附到最近一行。
-        function bindDrag(el) {
-          if (!el) return function () {}
-          var dragging = false
-          var lastY = 0
-          var lastT = 0
-          var velocity = 0
-          var frame = null
-          function stopFrame() { if (frame !== null) { cancelAnimationFrame(frame); frame = null } }
-          function snapToNearest() {
-            var index = indexOf(el)
-            el.style.scrollSnapType = ''
-            if (typeof el.scrollTo === 'function') el.scrollTo({ top: index * WHEEL_ITEM, behavior: 'smooth' })
-            else el.scrollTop = index * WHEEL_ITEM
-          }
-          function onDown(event) {
-            if (event.pointerType === 'mouse' && event.button !== 0) return
-            dragging = true
-            lastY = event.clientY
-            lastT = Date.now()
-            velocity = 0
-            stopFrame()
-            el.style.scrollSnapType = 'none'
-            try { el.setPointerCapture(event.pointerId) } catch (e) { /* ignore */ }
-          }
-          function onMove(event) {
-            if (!dragging) return
-            var now = Date.now()
-            var delta = event.clientY - lastY
-            el.scrollTop -= delta
-            if (now > lastT) velocity = (-delta / Math.max(1, now - lastT)) * 16
-            lastY = event.clientY
-            lastT = now
-            if (event.cancelable) event.preventDefault()
-          }
-          function onUp() {
-            if (!dragging) return
-            dragging = false
-            var v = velocity
-            function step() {
-              if (Math.abs(v) < 0.4) { snapToNearest(); return }
-              el.scrollTop -= v
-              v *= 0.94
-              frame = requestAnimationFrame(step)
-            }
-            step()
-          }
-          el.addEventListener('pointerdown', onDown)
-          el.addEventListener('pointermove', onMove)
-          el.addEventListener('pointerup', onUp)
-          el.addEventListener('pointercancel', onUp)
-          return function () {
-            stopFrame()
-            el.removeEventListener('pointerdown', onDown)
-            el.removeEventListener('pointermove', onMove)
-            el.removeEventListener('pointerup', onUp)
-            el.removeEventListener('pointercancel', onUp)
-          }
-        }
-
-        var offHourScroll = bindScroll(hourRef.current, setHour)
-        var offMinuteScroll = bindScroll(minuteRef.current, setMinute)
-        var offHourDrag = bindDrag(hourRef.current)
-        var offMinuteDrag = bindDrag(minuteRef.current)
+        var offHourScroll = bindScroll(hourRef.current, setHour, 23)
+        var offMinuteScroll = bindScroll(minuteRef.current, setMinute, 59)
         return function () {
           offHourScroll()
           offMinuteScroll()
-          offHourDrag()
-          offMinuteDrag()
         }
       }, [])
 
