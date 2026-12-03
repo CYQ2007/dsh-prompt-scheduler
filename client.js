@@ -662,7 +662,12 @@ window.__ModuleLoader__.load({
         engine.reportedOthers[key] = true
         // 有该会话的草稿镜像且能拿到会话句柄 → 静默发送（不切视图）；
         // 否则排队走"切过去发、再切回"。
-        if (trySilentSend(item, function () {})) continue
+        var silentTaken = trySilentSend(item, function () {})
+        if (silentTaken) continue
+        if (capability.lastSilentReason) {
+          try { reportFire(item.sessionId, item, 'skipped-inactive', '', 'silent path unavailable: ' + capability.lastSilentReason) } catch (e) { /* ignore */ }
+          capability.lastSilentReason = ''
+        }
         background.queue.push(item)
       }
       drainBackgroundQueue()
@@ -710,21 +715,24 @@ window.__ModuleLoader__.load({
     function trySilentSend(item, done) {
       var text = ''
       try { text = String(draftMirror[item.sessionId] || '') } catch (e) { text = '' }
-      if (!text.trim()) return false
+      if (!text.trim()) { capability.lastSilentReason = 'no mirrored draft for ' + item.sessionId; return false }
       var sessions = null
       try {
         sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : null
       } catch (e) {
         return false
       }
-      if (!sessions || typeof sessions.binding !== 'function') return false
+      if (!sessions || typeof sessions.binding !== 'function') { capability.lastSilentReason = 'sessions.binding unavailable'; return false }
       var handle = null
       try {
         handle = sessions.binding(item.sessionId)
       } catch (e) {
         return false
       }
-      if (!handle || typeof handle.prompt !== 'function') return false
+      if (!handle || typeof handle.prompt !== 'function') {
+        capability.lastSilentReason = 'binding() has no prompt (type ' + typeof handle + ')'
+        return false
+      }
 
       var settled = false
       function success() {
@@ -760,7 +768,7 @@ window.__ModuleLoader__.load({
       return true
     }
 
-    function sendInForeignSession(item, done) {
+    function sendInForeignSession(item, done, fallbackReason) {
       var nav = workspaceNav()
       var previous = background.previous || store.state.sessionId
       var finished = false
@@ -819,7 +827,7 @@ window.__ModuleLoader__.load({
             return
           }
           var method = pressSend()
-          finish(method ? 'sent' : 'press-failed', method, 'sent from a background session')
+          finish(method ? 'sent' : 'press-failed', method, 'sent from a background session' + (fallbackReason ? ' (silent fallback: ' + fallbackReason + ')' : ''))
           return
         }
         setTimeout(poll, 100)
@@ -875,6 +883,9 @@ window.__ModuleLoader__.load({
         sessionPrompt: capability.sessionPrompt || '',
         inputActions: capability.inputActions || [],
         sessionsBinding: '',
+        bindingType: '',
+        bindingPrompt: '',
+        bindingKeys: [],
         sessionsListType: '',
         sessionsListShape: [],
         managerKeys: [],
@@ -900,6 +911,16 @@ window.__ModuleLoader__.load({
         out.sessions = !!sessions
         out.sessionMethods = keysOf(sessions)
         out.sessionsBinding = typeof sessions.binding
+        if (sessions && typeof sessions.binding === 'function' && sessionId) {
+          try {
+            var handle0 = sessions.binding(sessionId)
+            out.bindingType = typeof handle0
+            out.bindingPrompt = handle0 ? typeof handle0.prompt : 'none'
+            out.bindingKeys = keysOf(handle0)
+          } catch (e0) {
+            out.bindingError = String((e0 && e0.message) || e0)
+          }
+        }
         out.sessionsListType = typeof sessions.list
         out.sessionsListShape = keysOf(sessions.list)
         out.managerKeys = keysOf(sessions.manager)
