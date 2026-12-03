@@ -218,6 +218,8 @@ window.__ModuleLoader__.load({
     var pluginCtx = null
     var capability = { conversationScope: null }
     var background = { busy: false, queue: [], previous: null }
+    // 会话 -> 最近一次见到的草稿文本（仅内存，仅用于"不切视图静默发送"）。
+    var draftMirror = {}
 
     function readLang() {
       var active = ''
@@ -658,6 +660,9 @@ window.__ModuleLoader__.load({
         var key = item.sessionId + ':' + item.fireAtMs
         if (engine.reportedOthers[key]) continue
         engine.reportedOthers[key] = true
+        // 有该会话的草稿镜像且能拿到会话句柄 → 静默发送（不切视图）；
+        // 否则排队走"切过去发、再切回"。
+        if (trySilentSend(item, function () {})) continue
         background.queue.push(item)
       }
       drainBackgroundQueue()
@@ -691,6 +696,68 @@ window.__ModuleLoader__.load({
       } catch (e) {
         return true
       }
+    }
+
+    /**
+     * 尝试"不切视图"地发送到指定会话。
+     *
+     * 路径：sessions.binding(sessionId) 拿到会话句柄 → handle.prompt([{type:'text',text}], 'queue')。
+     * dsh 自己的"手动发送"最终也走 session.prompt（conversation.send() 内部就是它）。
+     * 文本来自我们在 composer 里镜像的草稿（仅内存）。
+     *
+     * 返回 true 表示已接管（成败都会自己上报）；false 表示不可用，调用方回退到"切过去发"。
+     */
+    function trySilentSend(item, done) {
+      var text = ''
+      try { text = String(draftMirror[item.sessionId] || '') } catch (e) { text = '' }
+      if (!text.trim()) return false
+      var sessions = null
+      try {
+        sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : null
+      } catch (e) {
+        return false
+      }
+      if (!sessions || typeof sessions.binding !== 'function') return false
+      var handle = null
+      try {
+        handle = sessions.binding(item.sessionId)
+      } catch (e) {
+        return false
+      }
+      if (!handle || typeof handle.prompt !== 'function') return false
+
+      var settled = false
+      function success() {
+        if (settled) return
+        settled = true
+        try { reportFire(item.sessionId, item, 'sent', 'silent', 'sent without switching views') } catch (e) { /* ignore */ }
+        try { requestTimerClear(item.sessionId, 'fired-silent').catch(function () {}) } catch (e) { /* ignore */ }
+        try { delete draftMirror[item.sessionId] } catch (e) { /* ignore */ }
+        done()
+      }
+      function fallback(reason) {
+        if (settled) return
+        settled = true
+        // 静默路径不可用：交回"切过去发"的实现，并保留一句说明。
+        sendInForeignSession(item, done, reason)
+      }
+      try {
+        var result = handle.prompt([{ type: 'text', text: text }], 'queue')
+        if (result && typeof result.then === 'function') {
+          result.then(function (value) {
+            if (value && value.ok === false) fallback('session.prompt returned ' + (value.error && value.error.code))
+            else success()
+          }, function (error) {
+            fallback('session.prompt failed: ' + ((error && error.message) || error))
+          })
+        } else {
+          success()
+        }
+      } catch (e) {
+        fallback('session.prompt threw: ' + ((e && e.message) || e))
+        return true
+      }
+      return true
     }
 
     function sendInForeignSession(item, done) {
@@ -1204,6 +1271,7 @@ window.__ModuleLoader__.load({
       }, [sessionId])
 
       React.useEffect(function () {
+        try { if (sessionId) draftMirror[sessionId] = draft } catch (e) { /* ignore */ }
         patch({ draft: draft })
         // A draft that becomes non-empty can complete an overdue press.
         if (store.state.timer && String(draft || '').trim()) fireNow('draft')
