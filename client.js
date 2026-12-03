@@ -680,6 +680,42 @@ window.__ModuleLoader__.load({
       })
       return engine.syncing
     }
+    /**
+     * 只读能力探测：不改变任何状态。
+     * 用来确认 dsh 客户端是否允许第三方插件（1）拿到 sessions 服务；
+     * （2）拿到 scoped conversation 的 prompt（手动点击最终走的就是它）；
+     * （3）草稿是否持久化在 localStorage（能读就能清）。
+     */
+    function probeCapabilities() {
+      var out = { sessions: false, scopedPrompt: false, draftKeys: [], error: '' }
+      try {
+        var sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : undefined
+        out.sessions = !!sessions && typeof sessions.scope === 'function'
+        var sessionId = store.state.sessionId
+        if (out.sessions && sessionId) {
+          var scoped = sessions.scope(sessionId)
+          out.scopedPrompt = !!(scoped && scoped.conversation && typeof scoped.conversation.prompt === 'function')
+        }
+      } catch (e) {
+        out.error = String((e && e.message) || e)
+      }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var sessionId2 = store.state.sessionId || ''
+          for (var i = 0; i < localStorage.length; i += 1) {
+            var key = localStorage.key(i)
+            if (!key) continue
+            if (key.indexOf('draft') >= 0 || (sessionId2 && key.indexOf(sessionId2) >= 0)) {
+              out.draftKeys.push(key.slice(0, 100))
+            }
+          }
+        }
+      } catch (e2) {
+        out.draftKeysError = String((e2 && e2.message) || e2)
+      }
+      return out
+    }
+
     function startEngine(ctx) {
       ctx.effect(function () {
         schedulePoll(0)
@@ -717,6 +753,9 @@ window.__ModuleLoader__.load({
             open: !!store.state.open,
             overlayInDom: !!document.querySelector('.psx-pop'),
             anchor: store.state.anchor,
+            // 能力探测（用于评估"后台会话静默发送"是否可行）：dsh 客户端是否暴露 sessions 服务、
+            // 当前会话能否拿到带 prompt 的 conversation 绑定、草稿是否落在 localStorage 里。
+            capabilities: probeCapabilities(),
           }
         }
       } catch (e) { /* non-browser context */ }
