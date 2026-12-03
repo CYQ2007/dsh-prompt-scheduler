@@ -469,6 +469,7 @@ window.__ModuleLoader__.load({
       syncing: null,
       syncQueued: false,
       reportedOthers: null,
+      foreignTimer: null,
     }
 
     /**
@@ -491,6 +492,34 @@ window.__ModuleLoader__.load({
     function clearEngineTimer() {
       if (engine.timeout !== null) { clearTimeout(engine.timeout); engine.timeout = null }
     }
+    /**
+     * 给"别的会话最早的 deadline"单独上本地闹钟。
+     *
+     * 以前只靠当前会话的轮询（空闲 60 秒一次）去顺带发现别人的定时，
+     * 实测到点晚了 28 秒（events.log: latencyMs 28039）。现在精确到点，
+     * 闹钟响了就重新同步一次，由 handleForeignDeadlines 去执行。
+     */
+    function armForeignTimer(others) {
+      if (engine.foreignTimer !== null) {
+        clearTimeout(engine.foreignTimer)
+        engine.foreignTimer = null
+      }
+      if (!others || others.length === 0) return
+      var earliest = null
+      for (var i = 0; i < others.length; i += 1) {
+        var item = others[i]
+        if (!item || typeof item.fireAtMs !== 'number') continue
+        if (earliest === null || item.fireAtMs < earliest) earliest = item.fireAtMs
+      }
+      if (earliest === null) return
+      var delay = Math.max(0, earliest - Date.now()) + 80
+      if (delay > 60000) return // 超过一分钟交给下一次轮询，避免长时间挂着一个定时器
+      engine.foreignTimer = setTimeout(function () {
+        engine.foreignTimer = null
+        syncTimer()
+      }, delay)
+    }
+
     function armEngine() {
       clearEngineTimer()
       var timer = store.state.timer
@@ -511,7 +540,8 @@ window.__ModuleLoader__.load({
      */
     function schedulePoll(delay) {
       if (engine.pollTimer !== null) clearTimeout(engine.pollTimer)
-      var wait = typeof delay === 'number' ? delay : (store.state.timer ? POLL_ARMED_MS : POLL_IDLE_MS)
+      var hasOtherTimers = (store.state.otherTimers || []).length > 0
+      var wait = typeof delay === 'number' ? delay : store.state.timer || hasOtherTimers ? POLL_ARMED_MS : POLL_IDLE_MS
       engine.pollTimer = setTimeout(pollTick, Math.max(0, wait))
     }
     function pollTick() {
@@ -861,6 +891,7 @@ window.__ModuleLoader__.load({
         var others = data && Array.isArray(data.otherTimers) ? data.otherTimers : []
         patch({ timer: timer, otherTimers: others })
         armEngine()
+        armForeignTimer(others)
         handleForeignDeadlines(others)
         if (timer && Date.now() >= timer.fireAtMs) fireNow('poll')
       }).catch(function () { /* host half may be reloading */ }).then(function () {
@@ -1046,6 +1077,7 @@ window.__ModuleLoader__.load({
         return function () {
           clearEngineTimer()
           if (engine.pollTimer !== null) { clearTimeout(engine.pollTimer); engine.pollTimer = null }
+          if (engine.foreignTimer !== null) { clearTimeout(engine.foreignTimer); engine.foreignTimer = null }
           document.removeEventListener('visibilitychange', onVisible)
           window.removeEventListener('focus', onVisible)
         }
