@@ -729,8 +729,20 @@ window.__ModuleLoader__.load({
       } catch (e) {
         return false
       }
-      if (!handle || typeof handle.prompt !== 'function') {
-        capability.lastSilentReason = 'binding() has no prompt (type ' + typeof handle + ')'
+      // binding(id) 返回的是"绑定记录"：{ sessionId, session, eventSource, ctx }，
+      // 真正的会话对象在 .session 上（prompt 在它身上）。老/新结构都兼容。
+      var target = null
+      try {
+        if (handle && typeof handle.prompt === 'function') target = handle
+        else if (handle && handle.session) target = handle.session
+      } catch (e) {
+        target = null
+      }
+      if (!target || typeof target.prompt !== 'function') {
+        capability.lastSilentReason =
+          'no session.prompt (binding keys: ' +
+          (function () { try { return Object.keys(handle || {}).join(',') } catch (e) { return '?' } })() +
+          ')'
         return false
       }
 
@@ -750,7 +762,7 @@ window.__ModuleLoader__.load({
         sendInForeignSession(item, done, reason)
       }
       try {
-        var result = handle.prompt([{ type: 'text', text: text }], 'queue')
+        var result = target.prompt([{ type: 'text', text: text }], 'queue')
         if (result && typeof result.then === 'function') {
           result.then(function (value) {
             if (value && value.ok === false) fallback('session.prompt returned ' + (value.error && value.error.code))
@@ -886,6 +898,8 @@ window.__ModuleLoader__.load({
         bindingType: '',
         bindingPrompt: '',
         bindingKeys: [],
+        bindingSessionPrompt: '',
+        bindingSessionKeys: [],
         sessionsListType: '',
         sessionsListShape: [],
         managerKeys: [],
@@ -917,6 +931,13 @@ window.__ModuleLoader__.load({
             out.bindingType = typeof handle0
             out.bindingPrompt = handle0 ? typeof handle0.prompt : 'none'
             out.bindingKeys = keysOf(handle0)
+            try {
+              var sessionObj = handle0 && handle0.session
+              out.bindingSessionPrompt = sessionObj ? typeof sessionObj.prompt : 'no-session-field'
+              out.bindingSessionKeys = keysOf(sessionObj)
+            } catch (e1) {
+              out.bindingSessionError = String((e1 && e1.message) || e1)
+            }
           } catch (e0) {
             out.bindingError = String((e0 && e0.message) || e0)
           }
