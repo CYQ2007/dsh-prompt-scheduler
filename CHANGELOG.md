@@ -7,6 +7,24 @@
 
 暂无。
 
+## [0.7.1] - 2026-12-04
+
+### Fixed
+
+- **空白会话（还没发出第一条消息）的定时会产生副作用**：切过去时 dsh 可能"新建一个空白会话"
+  而不是回到原来那个，导致侧边栏里多出一个同名会话、草稿与定时看起来"又出现一份"。
+  现在切换前先查 `sessions.list` 是否包含目标会话：不在列表（空白或已删除）就
+  **不切换**，记 `skipped-inactive`（detail: target session is blank or no longer listed）
+  并清掉这条 deadline，避免留下"到点又冒出来"的僵尸定时。
+- **页面在后台时不切换会话**（`document.hidden` → `skipped-inactive`），避免抢前台。
+- **`send_timer action:"log"` 默认只返回当前会话的事件**，排查别的会话定时时会漏证据。
+  现在默认返回**全部会话**；显式传 `sessionId` 才过滤。
+
+### Notes
+
+- 顺带确认（真机日志）：跨会话定时确实执行成功了——`report sent` / `method: button` / 延迟 23 ms。
+
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

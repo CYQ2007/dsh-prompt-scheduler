@@ -674,6 +674,25 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /**
+     * 目标会话是否"可寻址"：sessions.list 里有它才说明它是一个真实会话。
+     * 空白会话（还没发过第一条消息）不在列表里——对它 openSession 可能反而新建一个空白会话，
+     * 造成"新对话消失 / 又出现一份草稿和定时"的副作用。
+     * 查不到就当作"不知道"，不阻止发送（避免误伤）。
+     */
+    function sessionAddressable(sessionId) {
+      try {
+        var sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : undefined
+        if (!sessions || !sessions.list || typeof sessions.list.getSnapshot !== 'function') return true
+        var snapshot = sessions.list.getSnapshot()
+        var byId = snapshot && snapshot.byId
+        if (!byId) return true
+        return !!byId[sessionId]
+      } catch (e) {
+        return true
+      }
+    }
+
     function sendInForeignSession(item, done) {
       var nav = workspaceNav()
       var previous = background.previous || store.state.sessionId
@@ -699,6 +718,16 @@ window.__ModuleLoader__.load({
 
       if (!nav || typeof nav.openSession !== 'function' || !store.state.sessionId) {
         finish('skipped-inactive', '', 'cannot switch sessions here')
+        return
+      }
+      if (document.hidden) {
+        finish('skipped-inactive', '', 'page is in the background')
+        return
+      }
+      if (!sessionAddressable(item.sessionId)) {
+        // 空白/已删除的会话：切换没有意义（还会新建空白会话），直接明确告知并清掉这条 deadline。
+        try { requestTimerClear(item.sessionId, 'skipped-inactive').catch(function () {}) } catch (e) { /* ignore */ }
+        finish('skipped-inactive', '', 'target session is blank or no longer listed')
         return
       }
 
