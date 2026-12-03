@@ -699,6 +699,15 @@ window.__ModuleLoader__.load({
         scopedPromptViaInject: false,
         uiWorkspace: '',
         openSession: '',
+        composerProps: capability.composerProps || [],
+        sessionKeys: capability.sessionKeys || [],
+        sessionPrompt: capability.sessionPrompt || '',
+        inputActions: capability.inputActions || [],
+        sessionsBinding: '',
+        sessionsListType: '',
+        sessionsListShape: [],
+        managerKeys: [],
+        managerBinding: '',
         conversationDraftKeys: [],
         draftKey: '',
         draftShape: [],
@@ -719,6 +728,11 @@ window.__ModuleLoader__.load({
         var sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : undefined
         out.sessions = !!sessions
         out.sessionMethods = keysOf(sessions)
+        out.sessionsBinding = typeof sessions.binding
+        out.sessionsListType = typeof sessions.list
+        out.sessionsListShape = keysOf(sessions.list)
+        out.managerKeys = keysOf(sessions.manager)
+        out.managerBinding = sessions.manager ? typeof sessions.manager.binding : 'none'
         if (sessions && sessionId && typeof sessions.scope === 'function') {
           var scoped = sessions.scope(sessionId)
           out.scopeMethods = keysOf(scoped)
@@ -1056,6 +1070,13 @@ window.__ModuleLoader__.load({
     }
 
     function ComposerButton(props) {
+      // 只记录形状：用于判断 dsh 是否把会话对象（带 prompt）传进输入框组件。
+      try {
+        capability.composerProps = props ? Object.keys(props).slice(0, 32) : []
+        capability.sessionKeys = props && props.session ? Object.keys(props.session).slice(0, 32) : []
+        capability.sessionPrompt = props && props.session ? typeof props.session.prompt : 'no-session'
+        capability.inputActions = props && props.inputActions ? Object.keys(props.inputActions).slice(0, 32) : []
+      } catch (e) { capability.propsError = String((e && e.message) || e) }
       var t = useT()
       var state = useStore()
       var sessionId = props && props.sessionId ? props.sessionId : null
