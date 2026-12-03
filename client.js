@@ -687,31 +687,74 @@ window.__ModuleLoader__.load({
      * （3）草稿是否持久化在 localStorage（能读就能清）。
      */
     function probeCapabilities() {
-      var out = { sessions: false, scopedPrompt: false, draftKeys: [], error: '' }
+      var out = {
+        sessions: false,
+        sessionMethods: [],
+        scopeMethods: [],
+        scopedPrompt: false,
+        conversationService: '',
+        uiWorkspace: '',
+        openSession: '',
+        draftKey: '',
+        draftShape: [],
+        draftKeys: [],
+        error: '',
+      }
+      function keysOf(value) {
+        try { return value ? Object.keys(value).slice(0, 24) : [] } catch (e) { return [] }
+      }
+      var sessionId = store.state.sessionId || ''
       try {
         var sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : undefined
-        out.sessions = !!sessions && typeof sessions.scope === 'function'
-        var sessionId = store.state.sessionId
-        if (out.sessions && sessionId) {
+        out.sessions = !!sessions
+        out.sessionMethods = keysOf(sessions)
+        if (sessions && sessionId && typeof sessions.scope === 'function') {
           var scoped = sessions.scope(sessionId)
-          out.scopedPrompt = !!(scoped && scoped.conversation && typeof scoped.conversation.prompt === 'function')
+          out.scopeMethods = keysOf(scoped)
+          try {
+            var conv = scoped && scoped.conversation
+            out.scopedPrompt = !!(conv && typeof conv.prompt === 'function')
+          } catch (e) {
+            out.scopeError = String((e && e.message) || e)
+          }
         }
       } catch (e) {
         out.error = String((e && e.message) || e)
       }
       try {
+        var conversationService = pluginCtx && pluginCtx.get ? pluginCtx.get('conversation') : undefined
+        out.conversationService = typeof conversationService
+        var workspace = pluginCtx && pluginCtx.get ? pluginCtx.get('uiWorkspace') : undefined
+        out.uiWorkspace = typeof workspace
+        out.openSession = workspace && typeof workspace.openSession === 'function' ? 'function' : typeof (workspace && workspace.openSession)
+      } catch (e2) {
+        out.serviceError = String((e2 && e2.message) || e2)
+      }
+      try {
         if (typeof localStorage !== 'undefined') {
-          var sessionId2 = store.state.sessionId || ''
+          out.draftKey = sessionId ? 'dsh.conversation.session-' + sessionId : ''
+          if (out.draftKey) {
+            var raw = localStorage.getItem(out.draftKey)
+            if (raw) {
+              try {
+                var parsed = JSON.parse(raw)
+                out.draftShape = keysOf(parsed)
+                if (parsed && parsed.state) out.draftStateShape = keysOf(parsed.state)
+                if (parsed && parsed.state && parsed.state.draft !== undefined) out.draftKind = typeof parsed.state.draft
+              } catch (e3) {
+                out.draftShapeError = String((e3 && e3.message) || e3)
+              }
+            }
+          }
           for (var i = 0; i < localStorage.length; i += 1) {
             var key = localStorage.key(i)
-            if (!key) continue
-            if (key.indexOf('draft') >= 0 || (sessionId2 && key.indexOf(sessionId2) >= 0)) {
+            if (key && (key.indexOf('draft') >= 0 || (sessionId && key.indexOf(sessionId) >= 0))) {
               out.draftKeys.push(key.slice(0, 100))
             }
           }
         }
-      } catch (e2) {
-        out.draftKeysError = String((e2 && e2.message) || e2)
+      } catch (e4) {
+        out.draftKeysError = String((e4 && e4.message) || e4)
       }
       return out
     }
