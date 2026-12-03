@@ -7,6 +7,26 @@
 
 暂无。
 
+## [0.7.0] - 2026-12-03
+
+### Added
+
+- **别的会话的定时现在会真的发送**（不再只是提示）。到点时插件：
+  1. 记下当前会话 → 用 `uiWorkspace.openSession(target)` 切到目标会话；
+  2. 等它的 composer 就绪（草稿由 dsh 自己恢复，最多等 1.8 秒）；
+  3. 用**真实发送按钮**按下发送（与手动点击同一条路径）；
+  4. 350ms 后切回原会话；串行执行，一次只切一个。
+  失败/草稿为空/无切换能力都会切回并记事件（`press-failed` / `skipped-empty` / `skipped-inactive`），
+  不会把用户留在别的会话里。
+
+### Why not fully silent
+
+探测确认：composer 的 slot props 里**没有**会话对象（`sessionPrompt: "no-session"`），
+`conversation` 服务上只有 `send/sendSession/scopedSession`（需要会话句柄，属内部 API），
+`sessions.scope(id).conversation` 被 Cordis 注入策略拦住。因此"完全不切换视图"目前只能依赖
+版本脆弱的内部调用；这里的实现选择**确定可用**的一条（切换 + 真实按钮），代价是一次短暂切换。
+
+
 ## [0.6.12] - 2026-12-01
 
 ### Changed

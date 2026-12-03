@@ -368,6 +368,24 @@ test('别的会话还有定时时，卡片明确提示不会被执行', async (t
   assert.match(warning.textContent, /其他会话|Other sessions/)
 })
 
+test('别的会话的定时到点：拿不到会话切换能力时记 skipped-inactive（不静默消失）', async (t) => {
+  t.after(closeAll)
+  const due = Date.now() - 1000
+  const { window, registered, calls } = boot(
+    baseHandlers(null, [
+      { sessionId: 'sess-elsewhere', fireAtMs: due, fireAtLocal: { date: '2026-12-01', time: '23:00' }, phase: 'offpeak', createdAtMs: due - 60000, overdueMs: 1000 },
+    ]),
+  )
+  // 测试环境没有 uiWorkspace（真实环境有），因此应走"无法切换"分支并留下明确事件。
+  await mountBoth(window, registered, { sessionId: 'sess-current', useInput: inputProps('hello') })
+  await sleep(400)
+  const reported = calls.filter((call) => call.path === '/timer/report')
+  assert.ok(reported.length >= 1, '应至少上报一条结局')
+  const inactive = reported.find((call) => call.body.outcome === 'skipped-inactive')
+  assert.ok(inactive, '缺少切换能力时应记 skipped-inactive，实际：' + JSON.stringify(reported.map((r) => r.body.outcome)))
+  assert.equal(inactive.body.sessionId, 'sess-elsewhere', '事件应记在目标会话名下')
+})
+
 test('到点按发送：点中发送按钮并回报 sent + 清 deadline', async (t) => {
   t.after(closeAll)
   const fireAtMs = Date.now() + 150

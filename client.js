@@ -217,6 +217,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- plugin context
     var pluginCtx = null
     var capability = { conversationScope: null }
+    var background = { busy: false, queue: [], previous: null }
 
     function readLang() {
       var active = ''
@@ -631,11 +632,23 @@ window.__ModuleLoader__.load({
      * 拉一次 Host 上的 deadline。并发调用会被合并成一次（点击、轮询、可见性经常撞在一起），
      * 返回 Promise 以便调用方接着调度。
      */
+    /** 取 uiWorkspace（懒解析；老版本或测试环境可能没有）。 */
+    function workspaceNav() {
+      try {
+        return pluginCtx && pluginCtx.get ? pluginCtx.get('uiWorkspace') : undefined
+      } catch (e) {
+        return undefined
+      }
+    }
+
     /**
-     * 属于别的会话、已经到点的定时：我们无法替它按发送（发送发生在**当前会话**的输入框里），
-     * 但至少要留一条明确的记录，而不是让它静默消失。每个 deadline 只报一次。
+     * 属于别的会话、已经到点的定时。
+     *
+     * 到点按发送只能发生在"当前打开会话的输入框"里，所以实现方式是：
+     * 切到目标会话 → 等它的 composer 就绪（草稿由 dsh 自己恢复）→ 用真实按钮发送 → 切回原会话。
+     * 全程串行（一次只切一个），失焦/失败都会切回并记事件，绝不把用户留在别的会话里。
      */
-    function reportStaleOthers(others) {
+    function handleForeignDeadlines(others) {
       if (!others || others.length === 0) return
       if (engine.reportedOthers === null) engine.reportedOthers = {}
       var nowMs = Date.now()
@@ -645,15 +658,77 @@ window.__ModuleLoader__.load({
         var key = item.sessionId + ':' + item.fireAtMs
         if (engine.reportedOthers[key]) continue
         engine.reportedOthers[key] = true
-        try {
-          callHost('/timer/report', {
-            sessionId: item.sessionId,
-            outcome: 'skipped-inactive',
-            fireAtMs: item.fireAtMs,
-            detail: 'deadline belongs to another session; press-send only affects the open session',
-          }).catch(function () { /* host half may be reloading */ })
-        } catch (e) { /* best effort */ }
+        background.queue.push(item)
       }
+      drainBackgroundQueue()
+    }
+
+    function drainBackgroundQueue() {
+      if (background.busy) return
+      var next = background.queue.shift()
+      if (!next) return
+      background.busy = true
+      sendInForeignSession(next, function () {
+        background.busy = false
+        drainBackgroundQueue()
+      })
+    }
+
+    function sendInForeignSession(item, done) {
+      var nav = workspaceNav()
+      var previous = background.previous || store.state.sessionId
+      var finished = false
+
+      function restore() {
+        if (previous && nav && typeof nav.openSession === 'function' && previous !== item.sessionId) {
+          try { nav.openSession(previous) } catch (e) { /* ignore */ }
+        }
+        background.previous = null
+        done()
+      }
+
+      function finish(outcome, method, detail) {
+        if (finished) return
+        finished = true
+        try { reportFire(item.sessionId, item, outcome, method, detail) } catch (e) { /* best effort */ }
+        if (outcome === 'sent') {
+          try { requestTimerClear(item.sessionId, 'fired-background').catch(function () {}) } catch (e) { /* ignore */ }
+        }
+        setTimeout(restore, 350)
+      }
+
+      if (!nav || typeof nav.openSession !== 'function' || !store.state.sessionId) {
+        finish('skipped-inactive', '', 'cannot switch sessions here')
+        return
+      }
+
+      background.previous = previous
+      try {
+        nav.openSession(item.sessionId)
+      } catch (e) {
+        finish('press-failed', '', 'openSession threw: ' + ((e && e.message) || e))
+        return
+      }
+
+      var startedAt = Date.now()
+      function poll() {
+        if (finished) return
+        if (Date.now() - startedAt > 1800) {
+          finish('press-failed', '', 'composer did not become ready')
+          return
+        }
+        if (store.state.sessionId === item.sessionId && composerCard() && labelledSendButton(document)) {
+          if (!String(store.state.draft || '').trim()) {
+            finish('skipped-empty', '', 'target session draft is empty')
+            return
+          }
+          var method = pressSend()
+          finish(method ? 'sent' : 'press-failed', method, 'sent from a background session')
+          return
+        }
+        setTimeout(poll, 100)
+      }
+      setTimeout(poll, 120)
     }
 
     function syncTimer() {
@@ -670,7 +745,7 @@ window.__ModuleLoader__.load({
         var others = data && Array.isArray(data.otherTimers) ? data.otherTimers : []
         patch({ timer: timer, otherTimers: others })
         armEngine()
-        reportStaleOthers(others)
+        handleForeignDeadlines(others)
         if (timer && Date.now() >= timer.fireAtMs) fireNow('poll')
       }).catch(function () { /* host half may be reloading */ }).then(function () {
         engine.syncing = null
