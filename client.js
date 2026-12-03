@@ -216,6 +216,7 @@ window.__ModuleLoader__.load({
 
     // ---------------------------------------------------------------- plugin context
     var pluginCtx = null
+    var capability = { conversationScope: null }
 
     function readLang() {
       var active = ''
@@ -693,8 +694,12 @@ window.__ModuleLoader__.load({
         scopeMethods: [],
         scopedPrompt: false,
         conversationService: '',
+        conversationMethods: [],
+        conversationScope: false,
+        scopedPromptViaInject: false,
         uiWorkspace: '',
         openSession: '',
+        conversationDraftKeys: [],
         draftKey: '',
         draftShape: [],
         draftKeys: [],
@@ -702,6 +707,12 @@ window.__ModuleLoader__.load({
       }
       function keysOf(value) {
         try { return value ? Object.keys(value).slice(0, 24) : [] } catch (e) { return [] }
+      }
+      function protoOf(value) {
+        try {
+          var proto = value && Object.getPrototypeOf(value)
+          return proto ? Object.getOwnPropertyNames(proto).slice(0, 24) : []
+        } catch (e) { return [] }
       }
       var sessionId = store.state.sessionId || ''
       try {
@@ -724,6 +735,8 @@ window.__ModuleLoader__.load({
       try {
         var conversationService = pluginCtx && pluginCtx.get ? pluginCtx.get('conversation') : undefined
         out.conversationService = typeof conversationService
+        out.conversationMethods = keysOf(conversationService).concat(protoOf(conversationService)).slice(0, 32)
+        out.conversationPrompt = conversationService && typeof conversationService.prompt
         var workspace = pluginCtx && pluginCtx.get ? pluginCtx.get('uiWorkspace') : undefined
         out.uiWorkspace = typeof workspace
         out.openSession = workspace && typeof workspace.openSession === 'function' ? 'function' : typeof (workspace && workspace.openSession)
@@ -731,30 +744,58 @@ window.__ModuleLoader__.load({
         out.serviceError = String((e2 && e2.message) || e2)
       }
       try {
-        if (typeof localStorage !== 'undefined') {
-          out.draftKey = sessionId ? 'dsh.conversation.session-' + sessionId : ''
-          if (out.draftKey) {
-            var raw = localStorage.getItem(out.draftKey)
-            if (raw) {
-              try {
-                var parsed = JSON.parse(raw)
-                out.draftShape = keysOf(parsed)
-                if (parsed && parsed.state) out.draftStateShape = keysOf(parsed.state)
-                if (parsed && parsed.state && parsed.state.draft !== undefined) out.draftKind = typeof parsed.state.draft
-              } catch (e3) {
-                out.draftShapeError = String((e3 && e3.message) || e3)
-              }
+        var injected = capability.conversationScope
+        out.conversationScope = !!injected
+        if (injected && typeof injected.get === 'function') {
+          var scopedConv = injected.get('conversation')
+          out.injectedConversation = typeof scopedConv
+          out.injectedPrompt = scopedConv && typeof scopedConv.prompt
+        }
+        if (injected && sessionId && typeof injected.get === 'function') {
+          try {
+            var sessions2 = injected.get('sessions')
+            if (sessions2 && typeof sessions2.scope === 'function') {
+              var scoped2 = sessions2.scope(sessionId)
+              var conv2 = scoped2 && scoped2.conversation
+              out.scopedPromptViaInject = !!(conv2 && typeof conv2.prompt === 'function')
             }
+          } catch (e5) {
+            out.injectedScopeError = String((e5 && e5.message) || e5)
           }
+        }
+      } catch (e3) {
+        out.injectError = String((e3 && e3.message) || e3)
+      }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var prefix = 'dsh.conversation.session-'
           for (var i = 0; i < localStorage.length; i += 1) {
             var key = localStorage.key(i)
-            if (key && (key.indexOf('draft') >= 0 || (sessionId && key.indexOf(sessionId) >= 0))) {
+            if (!key) continue
+            if (key.indexOf(prefix) === 0) {
+              out.conversationDraftKeys.push(key.slice(prefix.length, prefix.length + 60))
+              if (sessionId && key === prefix + sessionId) {
+                out.draftKey = key
+                var raw = localStorage.getItem(key)
+                if (raw) {
+                  try {
+                    var parsed = JSON.parse(raw)
+                    out.draftShape = keysOf(parsed)
+                    if (parsed && parsed.state) out.draftStateShape = keysOf(parsed.state)
+                    if (parsed && parsed.state && parsed.state.draft !== undefined) out.draftKind = typeof parsed.state.draft
+                  } catch (e4) {
+                    out.draftShapeError = String((e4 && e4.message) || e4)
+                  }
+                }
+              }
+            }
+            if (key.indexOf('draft') >= 0 || (sessionId && key.indexOf(sessionId) >= 0)) {
               out.draftKeys.push(key.slice(0, 100))
             }
           }
         }
-      } catch (e4) {
-        out.draftKeysError = String((e4 && e4.message) || e4)
+      } catch (e6) {
+        out.draftKeysError = String((e6 && e6.message) || e6)
       }
       return out
     }
@@ -1717,6 +1758,16 @@ window.__ModuleLoader__.load({
 
       registerCommands(ctx)
       startEngine(ctx)
+
+      // 懒注入：只有 dsh 真的提供 'conversation' 服务时回调才会跑。
+      // 用来判断"能否对指定会话直接 prompt（静默发送）"，注入失败不影响插件其余部分。
+      if (typeof ctx.inject === 'function') {
+        try {
+          ctx.inject(['conversation'], function (scope) {
+            capability.conversationScope = scope
+          })
+        } catch (e) { /* optional service */ }
+      }
     }
 
     return {
