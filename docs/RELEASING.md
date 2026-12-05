@@ -122,6 +122,20 @@ git push origin v0.2.0
 - 若 workflow 失败：修好问题后删除本地与远端标签，重打一次：
   `git tag -d v0.2.0 && git push origin :refs/tags/v0.2.0`，再按上一步重来。
 
+## 3.5 怎么判定"发布成功"（别信本地镜像）
+
+本机 `npm config get registry` 可能是**国内镜像**（实测 `mirrors.huaweicloud.com`），同步滞后几分钟到几十分钟。
+**以官方注册表为准**：
+
+```bash
+npm view <pkg> version --registry=https://registry.npmjs.org
+# 或
+node --input-type=module -e "const d=await (await fetch('https://registry.npmjs.org/<pkg>')).json();console.log(d['dist-tags'].latest, d.versions['<ver>']?.dist.shasum)"
+```
+
+2026-12-05 实测：Actions 三个 job 全绿、官方注册表 `17:02:16Z` 已有 `0.7.3`，
+本地镜像仍显示 `0.6.2`，白轮询了 7 分钟。
+
 ## 4. 发布到 npm（首次或后续）
 
 ```powershell
