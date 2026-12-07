@@ -199,6 +199,8 @@ MIT © 2026 CYQ2007，见 [LICENSE](LICENSE)。贡献方式见 [CONTRIBUTING.md]
 
 ## 参与贡献
 
+- 首次接触开源、不熟悉 Git/GitHub：先读 [`docs/OSS-HANDBOOK-zh.md`](docs/OSS-HANDBOOK-zh.md)（日常循环、issue 处理、发版、维护节奏）。
+
 完整文档索引见 [docs/README.md](docs/README.md)（含英文摘要一览）。
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)（[English](CONTRIBUTING.en.md)）：本地开发、测试纪律、提交规范
