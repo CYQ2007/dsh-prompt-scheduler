@@ -7,6 +7,24 @@
 
 暂无。
 
+## [0.7.4] - 2026-12-07
+
+### Added
+
+- **跨会话静默发送（retain 路线）**：读 dsh alpha 源码发现 conversation 用
+  `sessions.retain(address, { source: 'draft', connection: false })` 持有草稿会话——
+  retain 之后 `sessions.binding(id).session` 才存在。现在静默发送会：
+  retain → `binding(id).session.prompt([{type:'text',text}], 'queue')` → release；
+  成功则**完全不切换视图**（事件记 `method: silent`），不可用才回退到"切过去发、再切回"。
+- **声明兼容 dsh 0.2.3-alpha.1…alpha.4**：核对 alpha 包后确认我们依赖的
+  `conversation.input.right`、`data-composer-card`、`sendSession`、`sessions.binding` 均在。
+
+### Changed（界面）
+
+- **卡片瘦身**：宽度 320 → **296px**，内边距 12 → 10px，行间距 8 → 7px，最大高度
+  520/72vh → 470/66vh；触摸端 340 → 320px。视觉上更紧凑，不再"发胖"。
+
+
 ## [0.7.3] - 2026-12-04
 
 ### Fixed

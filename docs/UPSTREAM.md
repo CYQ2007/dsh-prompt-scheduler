@@ -95,3 +95,20 @@
    - `(pointer: coarse)` 下文本输入框有 16px 下限（避免 iOS 聚焦缩放），点按目标不能缩小；
    - 390 CSS px 是最低验收宽度，不能有意外重叠/裁切/横向滚动；
    - 辅助性 tooltip 在移动端不强制显示。
+
+## dsh 0.2.3-alpha 通道核对（2026-12-07）
+
+`@deepseek-ai/dsh-client-ui-conversation` 的 `dist-tags`：`latest = 0.0.1-rc.1`、`next = 0.2.2-rc.5`、**`alpha = 0.2.3-alpha.4`**。
+
+下载 alpha 包逐项核对，我们依赖的接口都还在：
+
+| 依赖点 | alpha 0.2.3-alpha.4 |
+|---|---|
+| `conversation.input.right` 槽位 | ✅ |
+| `[data-composer-card]` | ✅ |
+| `sessions.binding` / `sendSession` / `scopedSession` | ✅ |
+| `sessions.retain(address, { source, connection })` | ✅（静默发送的关键） |
+| 发送按钮 aria-label 规则 | ✅（未变） |
+
+`package.json` 的 `compatibility` 已加 `0.2.3-alpha.1…alpha.4`。
+**尚未真机验证**：alpha 需要装 alpha 版 dsh 才能端到端跑；当前结论只基于源码核对。
