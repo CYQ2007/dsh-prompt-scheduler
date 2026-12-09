@@ -83,7 +83,7 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
 要改的话，配置文件在（`<用户名>` 换成你自己的）：
 
 ```
-C:\Users\<用户名>\.dsh\profiles\desktop\cordis.patch.yml
+%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
 ```
 
 用记事本 / VS Code 打开，在文件末尾加一段（注意缩进是两个空格），保存后**重启 dsh**：
@@ -106,7 +106,7 @@ C:\Users\<用户名>\.dsh\profiles\desktop\cordis.patch.yml
 Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 20
 
 # 文件位置（实际路径，$DSH_HOME 就是这个目录）
-# C:\Users\<用户名>\.dsh\storages\prompt-scheduler\events.log
+# %USERPROFILE%\.dsh\storages\prompt-scheduler\events.log
 ```
 
 每行一个 JSON，超过 256 KiB 自动滚成 `events.log.1`：

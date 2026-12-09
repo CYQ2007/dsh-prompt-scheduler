@@ -71,6 +71,15 @@ to 3–4 GB and OOM-killed dsh and another app on the same machine. Since then:
 
 ## Recording progress (required)
 
+## Public vs. internal (hard rule)
+
+This repository is public. Maintainer working records (status snapshots, review lists, milestones,
+operating notes, research notes) live outside it, in 仓库外的 notes 目录.
+
+- Do not `git add` them back: `.gitignore` blocks the known names and `check-public` fails the build;
+- No machine absolute paths, personal emails or tokens (the guard scans contents);
+- `docs/` keeps reader-facing design docs only; never ship `docs` through `package.json` `files`.
+
 The conversation is not the archive: **a change only counts once it is in the repository**.
 
 | Trigger | Update |

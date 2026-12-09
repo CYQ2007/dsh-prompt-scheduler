@@ -99,6 +99,15 @@ dsh plugin --profile <profile> add <本目录绝对路径>
 - 浏览器端只能用 `--dsw-*` 主题变量做颜色；不要 `require` 任何 `@deepseek-ai/*` 包。
 - 新增或修改 HTTP 字段时，同步更新 `README.md` 的接口表与 `docs/ARCHITECTURE.md`。
 
+## 公开 / 内部 的边界（硬性）
+
+这个仓库是**公开仓库**，只放使用者需要的东西。维护者的过程记录（状态快照、复查清单、
+里程碑、运营手册、调研笔记）放在仓库外：仓库外的 notes 目录。
+
+- 不要把这些文件 `git add` 回来（`.gitignore` 已拦住，`npm run check` 的 `check-public` 也会失败）；
+- 不要写机器绝对路径、私人邮箱、token（`check-public` 会扫描内容）；
+- `docs/` 只保留面向使用者的设计文档，`package.json` 的 `files` 不要把 `docs` 打进 npm 包。
+
 ## 变更记录纪律
 
 对话不是档案。**任何一次改动，只有写进仓库才算完成**——上下文会被压缩、会话会被换掉。

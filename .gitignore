@@ -19,3 +19,16 @@ Thumbs.db
 # they quote another product's internals and a superseded internal contract.
 CONTRACT.md
 docs/ui-reference.md
+
+# 维护者内部记录（只存在于仓库外的 notes 目录；不要提交回来）
+# 这些文件曾进入过历史，2026-12-09 已用 filter-repo 清洗；这里拦住"手滑再提交一次"。
+docs/PROGRESS.md
+docs/REVIEW.md
+docs/PLAN.md
+docs/MAINTAINING.md
+docs/OSS-HANDBOOK-zh.md
+docs/ui-reference.md
+notes/
+internal/
+*.bundle
+backups/

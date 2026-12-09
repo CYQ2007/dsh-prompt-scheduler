@@ -83,7 +83,7 @@ Usually nothing to do: `timeZone` defaults to `Asia/Shanghai` and everything els
 To change it, edit (replace `<user>`):
 
 ```
-C:\Users\<user>\.dsh\profiles\desktop\cordis.patch.yml
+%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
 ```
 
 and append (two-space indentation), then restart dsh:
