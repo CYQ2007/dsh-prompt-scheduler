@@ -136,6 +136,25 @@ node --input-type=module -e "const d=await (await fetch('https://registry.npmjs.
 2026-12-05 实测：Actions 三个 job 全绿、官方注册表 `17:02:16Z` 已有 `0.7.3`，
 本地镜像仍显示 `0.6.2`，白轮询了 7 分钟。
 
+## 3.6 两条实战教训（2026-12-09）
+
+### 删库重建后，OIDC 绑定会失效
+
+GitHub 仓库删除再重建后，npm 的 Trusted Publisher 记录与新的仓库身份对不上，发布报
+`npm error code ENEEDAUTH`（npm 退回到"需要 token"，而 OIDC 流程没有 token）。
+修法：npmjs.com → 包 → Settings → Trusted Publisher → 删除旧条目 → 重新添加
+（Owner / Repository / Workflow filename = `release.yml`，Environment 留空）→ 保存后重新推 tag。
+
+### 移动一个已经推过的 tag
+
+`git push --force` 与删远程 tag 都可能被本地安全策略拦下，而且会丢掉"远程没被别人改过"的保证。
+用带租约的推送代替：
+
+```bash
+# 先查远程当前指向，再带着它做租约
+git push --force-with-lease=refs/tags/vX.Y.Z:<远程旧SHA> origin refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
+```
+
 ## 4. 发布到 npm（首次或后续）
 
 ```powershell
