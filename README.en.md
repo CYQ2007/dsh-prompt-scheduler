@@ -65,6 +65,8 @@ The DSH page has to stay open: the send itself happens in the browser.
 | More than 5 minutes late (sleep, closed page) | No catch-up send; the timer cancels |
 | You send it yourself first | Timer cancels immediately |
 | Page closed / machine asleep | No send (the action lives in the browser) |
+| A timer set in **another session** | At the deadline dsh switches to that session, presses the real send button, then switches back (~0.3–1s; the draft migrates with the view). There is no public way to send into an unopened session on this dsh build, so it cannot be fully silent; if the session cannot be addressed the event log records `skipped-inactive` |
+| A timer on a **blank session** (no message yet) | Not switched into (that would create another blank session); recorded as `skipped-inactive` and the deadline is cleared |
 | A second timer in the same session | Overwrites the first; there is no timer list |
 | Two tabs, same deadline | Only the first one presses send |
 | A model request is streaming | The send queues until that turn ends |
@@ -114,8 +116,10 @@ One JSON per line; the file rotates to `events.log.1` past 256 KiB:
 {"kind":"clear","source":"http","cleared":true}
 ```
 
-`outcome` is one of `sent` (with `method`: button click or dispatched Enter), `press-failed` (both paths
-missed; retried after 5s), `skipped-empty`, `skipped-overdue`, `claimed-elsewhere`.
+`outcome` is one of `sent` (with `method`: button click, dispatched Enter, or cross-session execution),
+`press-failed` (both paths missed; retried after 5s), `skipped-empty`, `skipped-overdue`,
+`claimed-elsewhere`, or `skipped-inactive` (the target session cannot be addressed: blank, deleted, or
+the page is in the background).
 The agent tool `send_timer` with `action:"log"` reads the same file, and `__psxPromptSchedulerDebug()`
 in the browser console prints the live client state.
 
@@ -127,13 +131,13 @@ in the browser console prints the live client state.
 # replace with where you cloned the repository
 cd "D:\code\dsh-prompt-scheduler"
 npm run check           # syntax + client static checks
-npm run check:manifest  # manifest, locale, detail page, files whitelist
-npm test                # 7 + 22 + 125 assertions
+npm run check:manifest  # manifest, locale, files whitelist
+npm test                # 7 + 22 + 132 host assertions + 9 client tests
 npm run pack:dry        # inspect what would be published
 ```
 
-If you installed from npm you have no source checkout and do not need these. None of them needs
-`npm install` first — the package has no runtime dependencies.
+If you installed from npm you have no source checkout and do not need these. The package has no
+runtime dependencies, but the tests do: run `npm ci` first (jsdom and React are devDependencies).
 
 ### Internal HTTP routes
 
@@ -144,7 +148,7 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 |---|---|---|
 | `/snapshot` | `{}` | peak snapshot (phase, next off-peak/peak, rule source) |
 | `/snapshot` | `{date, time}` or `{at}` | the same snapshot plus `target` (phase at that instant) |
-| `/timer` | `{sessionId}` | `{ok, timer: null \| {fireAtMs, fireAtLocal, phase, createdAtMs, overdueMs}}` |
+| `/timer` | `{sessionId}` | `{ok, timer, nowMs, otherTimers}`: this session's deadline (or null) plus the deadlines other sessions still hold (max 5) |
 | `/timer/set` | `{sessionId, when?, date?, time?, at?, fireAtMs?}` | `{ok, timer}` |
 | `/timer/clear` | `{sessionId, reason?}` | `{ok, cleared, reason?}` |
 | `/timer/report` | `{sessionId, outcome, fireAtMs?, latencyMs?, method?, detail?}` | `{ok, recorded}` |
@@ -152,7 +156,8 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 
 ### Compatibility
 
-Declared and verified on dsh `0.2.1-rc.5` and `0.2.2-rc.1` … `0.2.2-rc.5`. It relies on four extension
+Verified on a real machine: dsh `0.2.1-rc.5`, `0.2.2-rc.1` … `0.2.2-rc.5`. Source-checked but not yet
+run on a device: `0.2.3-alpha.1` … `0.2.3-alpha.4`. It relies on four extension
 points only: the `conversation.input.right` and `shell.overlay` slots, the composer's
 `[data-composer-card]` plus the send button's accessible name, the client `ctx.commandUi` service, and the
 Host's `webServer.register` and `tools.register`. See [docs/UPSTREAM.md](docs/UPSTREAM.md).

@@ -10,7 +10,7 @@
 - 不接受：人身攻击、歧视性言论、性骚扰、恶意刷屏、未经允许公开他人隐私信息（doxxing）。
 - 本项目以中文和英文协作；用哪种语言都可以，**回复语言跟随对方**，不因语言能力嘲笑他人。
 - 维护者有权删除不当评论、关闭 issue/PR，并在必要时临时或永久禁止参与者。
-- 举报：用仓库 Security 页面的私有报告渠道，或联系维护者邮箱（GitHub 主页可见）。举报会保密处理，24 小时内确认。
+- 举报：用仓库 Security 页面的私有报告渠道（Security → Report a vulnerability）。举报会保密处理，24 小时内确认。
 
 我们尤其希望这个项目对**第一次参与开源的人**友好：问"这个怎么跑起来"不是丢人的问题。
 
@@ -25,7 +25,7 @@ This project follows the core rules of the [Contributor Covenant 2.1](https://ww
   other person used**, and do not mock anyone for their language ability.
 - Maintainers may remove inappropriate comments, close issues/PRs, and temporarily or permanently ban
   participants when necessary.
-- Report concerns privately via the repository's Security page or the maintainer's email. Reports are
+- Report concerns privately via the repository's Security page (Report a vulnerability). Reports are
   handled confidentially and acknowledged within 24 hours.
 
 This project wants to be friendly to **first-time open-source contributors**: asking "how do I run this?"

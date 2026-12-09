@@ -13,7 +13,7 @@
 ## 报告漏洞
 
 请不要开公开 issue。用 GitHub 的私有漏洞报告（仓库 → **Security** → **Report a vulnerability**），
-或直接邮件联系维护者（GitHub 个人主页上的邮箱）。请附：
+公开后也可以走 GitHub Discussions 提问，但**漏洞细节只走私密报告**。请附：
 
 - 受影响的插件版本与 dsh 版本；
 - 复现步骤或最小 PoC；
