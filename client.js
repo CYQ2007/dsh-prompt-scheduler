@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
 
     var API_PREFIX = '/__dsh-prompt-scheduler'
     var HEADER = { 'x-dsh-prompt-scheduler': '1' }
-    var POPOVER_WIDTH = 296
+    var POPOVER_WIDTH = 320
     var EDGE = 8
     // 轮询只负责"对账"（另一个标签页/工具改了定时、或页面睡醒后补一次）。
     // 定时精度由本地 setTimeout 保证，所以没有定时时完全不需要 5 秒一次：
@@ -156,7 +156,7 @@ window.__ModuleLoader__.load({
       '.psx-head{touch-action:none}' +
       '.psx-card[data-dragging="true"]{cursor:grabbing;user-select:none}' +
       '.psx-pop>.psx-card{max-height:100%}' +
-      '.psx-card{box-sizing:border-box;width:296px;max-width:calc(100vw - 16px);max-height:min(66vh,470px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:7px;padding:10px;animation:psx-in .1s ease-out;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
+      '.psx-card{box-sizing:border-box;width:320px;max-width:calc(100vw - 16px);max-height:min(72vh,520px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px;animation:psx-in .1s ease-out;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent,0 3px 8px rgba(0,0,0,.06));color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}' +
       '.psx-head{display:flex;align-items:center;justify-content:space-between;gap:8px}' +
       '.psx-title{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary)}' +
       '.psx-iconbtn{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}' +
@@ -212,7 +212,7 @@ window.__ModuleLoader__.load({
       '@media (prefers-reduced-motion: reduce){.psx-btn,.psx-iconbtn,.psx-btn-ghost,.psx-btn-primary{transition:none}.psx-card{animation:none}}' +
       // Touch layouts: dsh's responsive rules put a 16px floor on text fields
       // under a coarse pointer (iOS focus zoom) and keep tap targets generous.
-      '@media (pointer: coarse), (any-pointer: coarse){.psx-card{width:min(320px,calc(100vw - 20px));max-height:min(56vh,440px);padding:12px}.psx-input{height:40px;font-size:16px}.psx-field{height:40px;padding:0 12px;font-size:14px}.psx-cal-day{height:34px;font-size:14px}.psx-btn-primary,.psx-btn-ghost{height:40px;padding:0 16px;font-size:14px}.psx-seg>button{height:36px;font-size:13px}.psx-iconbtn{width:36px;height:36px}}'
+      '@media (pointer: coarse), (any-pointer: coarse){.psx-card{width:min(340px,calc(100vw - 20px));max-height:min(58vh,460px);padding:14px}.psx-input{height:40px;font-size:16px}.psx-field{height:40px;padding:0 12px;font-size:14px}.psx-cal-day{height:34px;font-size:14px}.psx-btn-primary,.psx-btn-ghost{height:40px;padding:0 16px;font-size:14px}.psx-seg>button{height:36px;font-size:13px}.psx-iconbtn{width:36px;height:36px}}'
 
     // ---------------------------------------------------------------- plugin context
     var pluginCtx = null
