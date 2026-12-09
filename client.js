@@ -1086,6 +1086,35 @@ window.__ModuleLoader__.load({
       } catch (e6) {
         out.draftKeysError = String((e6 && e6.message) || e6)
       }
+      // 实际渲染尺寸：判定"控件偏高"是全局样式覆盖，还是我们的 CSS。
+      try {
+        var measure = function (selector) {
+          var el = document.querySelector(selector)
+          if (!el) return null
+          var rect = el.getBoundingClientRect()
+          var style = window.getComputedStyle(el)
+          return {
+            w: Math.round(rect.width * 10) / 10,
+            h: Math.round(rect.height * 10) / 10,
+            height: style.height,
+            minHeight: style.minHeight,
+            padding: style.padding,
+            fontSize: style.fontSize,
+            radius: style.borderRadius,
+          }
+        }
+        out.styles = {
+          card: measure('.psx-card'),
+          field: measure('.psx-field'),
+          input: measure('.psx-input'),
+          primary: measure('.psx-btn-primary'),
+          ghost: measure('.psx-btn-ghost'),
+          seg: measure('.psx-seg > button'),
+          wheel: measure('.psx-wheel'),
+        }
+      } catch (e7) {
+        out.stylesError = String((e7 && e7.message) || e7)
+      }
       return out
     }
 
