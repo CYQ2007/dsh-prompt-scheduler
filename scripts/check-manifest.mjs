@@ -138,7 +138,7 @@ for (const locale of ['locale/zh.json', 'locale/en.json']) {
 }
 
 // Shipping a whole docs/ directory would publish the internal notes (PLAN,
-// DECISIONS, PROGRESS, RELEASING, ui-reference). Require the explicit whitelist.
+// reader-facing docs only). Require the explicit whitelist.
 if ((pkg?.files ?? []).includes('docs')) {
   fail('files[] must list the detail page files individually, not the whole "docs" directory')
 }

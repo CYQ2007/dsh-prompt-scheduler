@@ -454,7 +454,7 @@
 - `README.md` / `README.en.md` 重写：先说清"做什么 / 不做什么"，边界（空输入、过期、提前手动发送、
   页面必须开着、多标签页）列成表，内部接口与自检挪到开发者小节。
 - `package.json` 的 `files` 改为**精确列出**详情页的三个文件，而不是整个 `docs` 目录——否则
-  PLAN / DECISIONS / PROGRESS / RELEASING / ui-reference 这些内部文档会跟着包一起公开。
+  这些维护者内部文档会跟着包一起公开（现已改为不进包、也不进公开仓库）。
 - `scripts/check-manifest.mjs` 增加详情页校验：`meta.detail` 指向的文档必须存在、**恰好一行图**、
   图和文档都在 `files[]` 覆盖范围内；并禁止 `files` 出现整个 `docs` 目录。
 
