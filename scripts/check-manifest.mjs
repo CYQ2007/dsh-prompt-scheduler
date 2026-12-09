@@ -72,8 +72,11 @@ const requiredFiles = [
   'CODE_OF_CONDUCT.md',
   'SECURITY.md',
   'docs/README.md',
-  'docs/MAINTAINING.md',
+  'docs/ARCHITECTURE.md',
+  'docs/DECISIONS.md',
   'docs/MOBILE.md',
+  'docs/RELEASING.md',
+  'docs/UPSTREAM.md',
   'LICENSE',
   'CHANGELOG.md',
 ]
@@ -93,7 +96,7 @@ for (const locale of ['locale/zh.json', 'locale/en.json']) {
 }
 
 // The public repo must not ship the local-only research notes.
-for (const file of ['docs/ui-reference.md', 'CONTRACT.md']) {
+for (const file of ['CONTRACT.md']) {
   if (existsSync(join(root, file))) {
     console.log(`[check-manifest] local-only file present, expected in .gitignore: ${file}`)
   }
