@@ -71,29 +71,15 @@ to 3–4 GB and OOM-killed dsh and another app on the same machine. Since then:
 
 ## Recording progress (required)
 
-The conversation is not the archive; `docs/PROGRESS.md` is. Every change updates:
+The conversation is not the archive: **a change only counts once it is in the repository**.
 
 | Trigger | Update |
 |---|---|
-| Any code change | `CHANGELOG.md` |
-| Anything about "where are we / what is verified" | `docs/PROGRESS.md` (snapshot + verification matrix) |
-| A decision with trade-offs | `docs/DECISIONS.md` (new `D<n>`) |
-| Layering, data flow or interface changes | `docs/ARCHITECTURE.md` + README route table |
-| Progress on the review list | `docs/REVIEW.md` |
-| A release | PROGRESS npm row, `docs/RELEASING.md` lessons, git tag |
+| Any code change | `CHANGELOG.md` (Unreleased or the current version) |
+| A decision with trade-offs | `docs/DECISIONS.md` (add `D<n>`: decision, reason, cost, rejected options) |
+| Layers / data flow / interface changes | `docs/ARCHITECTURE.md` and the API table in `README.md` |
+| A release | `CHANGELOG.md` + anything new in `docs/RELEASING.md` + `git tag` |
 
-Write numbers, commands, commit ids and checksums — not "should be fine". Mark verified and unverified
+Write numbers, commands and commit ids rather than impressions, and mark verified vs. unverified
 separately.
 
-## Install and upgrade details
-
-Everyday users only need: **Plugins → Add plugin → `dsh-prompt-scheduler` → install → restart dsh**.
-
-- **Where commands run**: the `powershell` blocks are for a Windows terminal (`Win + X` → Terminal),
-  not the dsh chat box. `dsh : not recognized` means there is no CLI — use the UI path.
-- **Install source**: the UI defaults to the mainland-China mirror; if a fresh release is reported as
-  "already up to date", switch to the official registry and retry.
-- **After installing**: restart dsh (the Host half registers its routes at startup), confirm the plugin
-  shows **running**, see the clock button next to send, and arm a 1-minute timer as the final check.
-- **Upgrading**: an npm install and a `link:` install replace each other — do not mix them. Since 0.6.0
-  the Host and browser halves must be upgraded together.
