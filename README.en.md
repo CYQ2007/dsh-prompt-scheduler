@@ -51,7 +51,7 @@ Registry mirrors, upgrades and uninstall details live in [CONTRIBUTING.md](CONTR
 ## Use
 
 1. Write what you want in the composer.
-2. Click the **clock button beside send**, or type `/timer` (`/timer-off` cancels).
+2. Click the **clock button in the composer's right cluster** (left of the model selector), or type `/timer` (`/timer-off` cancels).
 3. Pick **off-peak** or **custom**, then confirm. A dot on the button means a timer is armed; open it again
    to change the time or cancel.
 

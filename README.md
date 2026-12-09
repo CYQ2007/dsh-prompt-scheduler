@@ -41,12 +41,12 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 装完**重启 dsh**；插件列表里「定时按发送」应为**运行中**。
 
 开发调试可以装本地目录：`dsh plugin --profile desktop add link:"<你的仓库目录>"`。
-换源、升级、卸载等细节见 [CONTRIBUTING.md](CONTRIBUTING.md#安装与升级)。
+换源、升级、卸载等细节见 [CONTRIBUTING.md](CONTRIBUTING.md#安装与升级细节)。
 
 ## 使用（三步）
 
 1. 在输入框里写好内容（可以先不发）。
-2. 点发送按钮**左边那个时钟按钮**，或在输入框里输入 `/timer`（`/timer-off` 取消）/点击输入框左下角“+”。
+2. 点输入框右下角那一排里的**时钟按钮**（在模型选择左边），或在输入框里输入 `/timer`（`/timer-off` 取消）。
 3. 选「谷时」或「自定义」时间 → 设定。按钮上出现小圆点表示已定时；再点开可以「改时间 / 取消定时」。
 
 到点自动按发送，页面需要保持打开。
@@ -59,7 +59,7 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 | 到点时**已过期超过 5 分钟** | 不补发，直接取消（避免把过期内容发出去） |
 | 到点前**你自己手动发了** | 定时立即取消 |
 | **页面关闭 / 电脑睡眠** | 定时不会触发（发送动作发生在浏览器里） |
-| **在别的会话里设的定时** | 到点优先**静默发送**（不切视图，走 `session.prompt`，与手动发送同一动作）；不可用时才回退为"切过去发、再切回"；都失败则记 `skipped-inactive` |
+| **在别的会话里设的定时** | 到点会**切到那个会话、用真实发送按钮发一次、再切回**（约 0.3–1 秒的视图切换，草稿由 dsh 自己迁移）。当前 dsh 版本没有"不打开会话就发送"的公开入口，所以无法做到完全静默；切不过去时记 `skipped-inactive` |
 | **在"还没发过消息的空白会话"上设定时** | 该会话还不算真实会话，到点**不会切换**过去（否则会新建一个空白会话）；会记 `skipped-inactive` 并清掉定时 |
 | 同一会话**再次设定** | 覆盖上一条 |
 | 多个标签页设了同一时刻 | 只有先到的那一个按发送 |
@@ -117,8 +117,8 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 {"kind":"clear","source":"http","cleared":true}
 ```
 
-`outcome` 的含义：`sent`（发出去了，`method` 是点按钮还是派发 Enter）/ `press-failed`（两种方式都没打中，
-5 秒后重试）/ `skipped-empty`（到点输入框空）/ `skipped-overdue`（过期太久）/ `claimed-elsewhere`（另一个标签页发的）/ `skipped-inactive`（到点时页面停在别的会话，这条定时没有执行）。
+`outcome` 的含义：`sent`（发出去了，`method` 是点按钮、派发 Enter 还是跨会话执行）/ `press-failed`（两种方式都没打中，
+5 秒后重试）/ `skipped-empty`（到点输入框空）/ `skipped-overdue`（过期太久）/ `claimed-elsewhere`（另一个标签页发的）/ `skipped-inactive`（目标会话无法寻址——空白会话、已删除、或页面在后台，这条定时没有执行）。
 
 也可以在对话里直接问 agent：工具 `send_timer` 的 `action:"log"` 就是读这个文件。
 浏览器 Console 里 `__psxPromptSchedulerDebug()` 会打印当前状态（`firing` / `open` / `overlayInDom` / `timer`）。
@@ -134,7 +134,7 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 |---|---|---|
 | `/snapshot` | `{}` | 峰谷快照（相位、下次谷时/峰时、规则来源） |
 | `/snapshot` | `{date, time}` 或 `{at}` | 同一份快照，另加 `target`（该时刻的相位） |
-| `/timer` | `{sessionId}` | `{ok, timer: null \| {fireAtMs, fireAtLocal, phase, createdAtMs, overdueMs}}` |
+| `/timer` | `{sessionId}` | `{ok, timer, nowMs, otherTimers: [...]}`：`timer` 是该会话的 deadline（可为 null），`otherTimers` 是**别的会话**还挂着的（最多 5 条，供跨会话执行与提示用） |
 | `/timer/set` | `{sessionId, when?: 'offpeak'\|'now', date?, time?, at?, fireAtMs?}` | `{ok, timer}` |
 | `/timer/clear` | `{sessionId, reason?}` | `{ok, cleared, reason?}` |
 | `/timer/report` | `{sessionId, outcome, fireAtMs?, latencyMs?, method?, detail?}` | `{ok, recorded}` |
@@ -156,7 +156,7 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 
 ```
 index.js              Host 入口，只做装配（读配置 → 建 store/events → 注册路由与工具）
-lib/routes.js         路由层：7 个子路径 → 业务操作 → JSON
+lib/routes.js         路由层：6 个在用子路径（+3 个已废弃返回 410）→ 业务操作 → JSON
 lib/http.js           传输层：前缀 / CSRF 头 / 256 KiB 上限 / 响应写出
 lib/operations.js     业务层：deadline 读写 + 事件记录（HTTP 与 agent 工具共用）
 lib/presets.js        计算层：峰谷快照 / 任意时刻相位 / 时间选择解析
@@ -168,9 +168,9 @@ lib/events.js         事件日志（events.log，单代滚动）
 lib/util.js           失败表达 {ok,code,message} / 清理 / 日志
 client.js             浏览器端：时钟按钮 + 小卡片 + 到点按发送 + 结局回报 + 多标签页协调
 cordis.patch.yml      bundle patch + 默认 config
-locale/{zh,en}.json   插件管理页标题/描述/详情页
-test/                 单测（time / peak / host-smoke）
-scripts/              语法检查 / client 静态检查 / 包清单检查
+locale/{zh,en}.json   插件管理页的标题/描述（不含详情页）
+test/                 单测（time / peak / host-smoke）+ 客户端 DOM 测试（jsdom）
+scripts/              语法检查 / client 静态检查 / i18n 检查 / 包清单检查 / 公开仓库守卫（check-public）
 ```
 
 ### 开发
@@ -184,7 +184,8 @@ npm run check && npm test          # 语法 / 清单 / 单测 / 客户端测试
 
 ### 兼容版本
 
-已声明并在真机验证：dsh `0.2.1-rc.5`、`0.2.2-rc.1` ～ `0.2.2-rc.5`。
+真机验证过：dsh `0.2.1-rc.5`、`0.2.2-rc.1` ～ `0.2.2-rc.5`。
+源码核对通过、**尚未真机运行**：`0.2.3-alpha.1` ～ `0.2.3-alpha.4`（我们依赖的槽位/属性在 alpha 包里都还在）。
 依赖的扩展点只有四个：槽位 `conversation.input.right` / `shell.overlay`、composer 的
 `[data-composer-card]` 与发送按钮的可访问名称、客户端命令 `ctx.commandUi`、Host 的
 `webServer.register` 与 `tools.register`。核对方法见 [docs/UPSTREAM.md](docs/UPSTREAM.md)。
@@ -199,13 +200,12 @@ MIT © 2026 CYQ2007，见 [LICENSE](LICENSE)。贡献方式见 [CONTRIBUTING.md]
 
 ## 参与贡献
 
-
-完整文档索引见 [docs/README.md](docs/README.md)（含英文摘要一览）。
-
 - [CONTRIBUTING.md](CONTRIBUTING.md)（[English](CONTRIBUTING.en.md)）：本地开发、测试纪律、提交规范
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)：行为准则（中英双语）
 - [SECURITY.md](SECURITY.md)：安全问题报告方式与安全边界
 - [docs/MOBILE.md](docs/MOBILE.md)：移动端现状与适配原则
+
+完整文档索引见 [docs/README.md](docs/README.md)。
 
 > 长期项目文档：[决策记录](docs/DECISIONS.md) ·
 > [架构](docs/ARCHITECTURE.md) · [上游跟进](docs/UPSTREAM.md) · [发布检查单](docs/RELEASING.md)
