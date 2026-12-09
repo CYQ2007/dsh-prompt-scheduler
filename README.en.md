@@ -45,6 +45,9 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 
 Restart dsh afterwards; **Plugins** should list "Timed send" as **running**.
 
+> Upgrading from `0.6.x` or older: the Host half and the browser half must be upgraded together (the
+> route contract changed); a full reinstall is the safest path.
+
 To develop against your checkout: `dsh plugin --profile desktop add link:"<your checkout>"`.
 Registry mirrors, upgrades and uninstall details live in [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -107,7 +107,7 @@
 | `conversation.input.right` 槽位 | ✅ |
 | `[data-composer-card]` | ✅ |
 | `sessions.binding` / `sendSession` / `scopedSession` | ✅ |
-| `sessions.retain(address, { source, connection })` | ✅（静默发送的关键） |
+| `sessions.retain(address, { source, connection })` | ✅ 存在，但 0.7.3 实测：对**未打开**的会话 `binding()` 仍返回空记录，不能据此静默发送 |
 | 发送按钮 aria-label 规则 | ✅（未变） |
 
 `package.json` 的 `compatibility` 已加 `0.2.3-alpha.1…alpha.4`。

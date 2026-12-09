@@ -40,6 +40,8 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 
 装完**重启 dsh**；插件列表里「定时按发送」应为**运行中**。
 
+> 从 `0.6.x` 或更早版本升级：Host 与浏览器半边**必须一起升级**（路由口径变过），最稳的做法是整体重装一次。
+
 开发调试可以装本地目录：`dsh plugin --profile desktop add link:"<你的仓库目录>"`。
 换源、升级、卸载等细节见 [CONTRIBUTING.md](CONTRIBUTING.md#安装与升级细节)。
 
