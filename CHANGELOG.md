@@ -7,6 +7,20 @@
 
 暂无。
 
+## [0.7.5] - 2026-12-09
+
+### Fixed
+
+- **触屏笔记本上所有控件被放大到"偏胖"尺寸**：上一版把触摸媒体查询写成
+  `(pointer: coarse), (any-pointer: coarse)`，而 `any-pointer` 只要**有一个**粗粒度指针就命中——
+  小新 Duet 这类"触控板 + 触摸屏"的二合一因此被当成手机，卡片 padding 14px、
+  按钮 40px、分段 36px、字号 14px，看起来就是"上下偏胖"。
+  现在改为 `(pointer: coarse) and (hover: none)`：只有**触摸是唯一输入**（手机/平板）才放大，
+  触屏笔记本恢复紧凑尺寸（padding 12px、按钮 28px、分段 24px、12px 字）。
+- 加上"实际渲染尺寸"探测（`capabilities.styles`）：卡片/控件的高宽、min-height、padding、
+  字号、圆角，以后再遇到"看起来不对"先量再改。
+
+
 ## [0.7.4] - 2026-12-07
 
 ### Added
