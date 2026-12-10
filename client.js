@@ -81,6 +81,17 @@ window.__ModuleLoader__.load({
         gapLeft: '（',
         gapRight: '后）',
         othersPending: '其他会话还有 {n} 个定时（最近 {time}）——只有当前会话的定时会被执行。',
+        settingsTitle: '定时发送',
+        settingsVersion: '版本',
+        settingsConfig: '配置文件',
+        settingsLog: '事件日志',
+        settingsTimer: '定时数据',
+        settingsRecent: '最近事件',
+        settingsCopy: '复制',
+        settingsCopied: '已复制',
+        settingsRefresh: '刷新',
+        settingsNoEvents: '暂无事件',
+        settingsHint: '这里只读：改配置请编辑上面的文件后重启 dsh。',
         pickDate: '选择日期',
         pickTime: '选择时间',
         confirmPick: '确定',
@@ -136,6 +147,17 @@ window.__ModuleLoader__.load({
         gapLeft: ' (',
         gapRight: ')',
         othersPending: 'Other sessions still hold {n} timer(s) (next {time}); only the open session can be sent.',
+        settingsTitle: 'Timed send',
+        settingsVersion: 'Version',
+        settingsConfig: 'Config file',
+        settingsLog: 'Event log',
+        settingsTimer: 'Timer data',
+        settingsRecent: 'Recent events',
+        settingsCopy: 'Copy',
+        settingsCopied: 'Copied',
+        settingsRefresh: 'Refresh',
+        settingsNoEvents: 'No events yet',
+        settingsHint: 'Read-only: edit the config file above and restart dsh to change settings.',
         pickDate: 'Pick a date',
         pickTime: 'Pick a time',
         confirmPick: 'Done',
@@ -163,6 +185,12 @@ window.__ModuleLoader__.load({
       '@media (hover: hover){.psx-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}}' +
       '.psx-muted{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary)}' +
       '.psx-other{color:var(--dsw-alias-state-warn-primary)}' +
+      '.psx-set{display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:17px}' +
+      '.psx-set-head{display:flex;align-items:center;gap:8px}.psx-set-head strong{margin-right:auto}' +
+      '.psx-set-row{display:flex;align-items:center;gap:8px}' +
+      '.psx-set-k{width:72px;flex:none;color:var(--dsw-alias-label-secondary)}' +
+      '.psx-set-v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:11px}' +
+      '.psx-set-events ul{margin:4px 0 0;padding-left:16px}.psx-set-events li{margin:2px 0}' +
       '.psx-armed{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px;line-height:18px}' +
       '.psx-armed>b{font-variant-numeric:tabular-nums;font-weight:600}' +
       '.psx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
@@ -1994,6 +2022,76 @@ window.__ModuleLoader__.load({
       try { return window.localStorage.getItem('psx:commands') !== 'off' } catch (e) { return true }
     }
 
+    /**
+     * dsh 设置页里的「定时发送」小节：只读诊断。
+     * 配置与日志属于二级功能，放在设置里比塞进 composer 旁的卡片更合适。
+     */
+    function SettingsSection() {
+      var t = useT()
+      var [info, setInfo] = React.useState(null)
+      var [events, setEvents] = React.useState([])
+      var [copied, setCopied] = React.useState('')
+
+      function load() {
+        callHost('/diagnostics', {}).then(function (data) {
+          if (data) setInfo(data)
+        }, function () { /* host 未就绪时留给刷新 */ })
+        callHost('/events', { limit: 8 }).then(function (data) {
+          setEvents((data && data.events) || [])
+        }, function () { /* ignore */ })
+      }
+      React.useEffect(function () { load() }, [])
+
+      function copy(label, value) {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(value).then(function () {
+              setCopied(label)
+              setTimeout(function () { setCopied('') }, 1200)
+            }, function () { /* 剪贴板不可用时静默 */ })
+          }
+        } catch (e) { /* ignore */ }
+      }
+
+      function row(key, label, value) {
+        return h('div', { className: 'psx-set-row' },
+          h('span', { className: 'psx-set-k' }, label),
+          h('code', { className: 'psx-set-v', title: value }, value),
+          h('button', {
+            type: 'button',
+            className: 'psx-btn-ghost psx-set-copy',
+            onClick: function () { copy(key, value) },
+          }, copied === key ? t('settingsCopied') : t('settingsCopy'))
+        )
+      }
+
+      if (!info) {
+        return h('div', { className: 'psx-set' }, h('p', { className: 'psx-muted', style: { margin: 0 } }, t('loading')))
+      }
+
+      return h('div', { className: 'psx-set' },
+        h('div', { className: 'psx-set-head' },
+          h('strong', null, t('settingsTitle')),
+          h('span', { className: 'psx-muted' }, t('settingsVersion') + ' ' + info.version),
+          h('button', { type: 'button', className: 'psx-btn-ghost psx-set-copy', onClick: load }, t('settingsRefresh'))
+        ),
+        row('config', t('settingsConfig'), info.configPattern),
+        row('log', t('settingsLog'), info.logPath),
+        row('timer', t('settingsTimer'), info.timerPath),
+        h('p', { className: 'psx-muted psx-set-hint', style: { margin: 0 } }, t('settingsHint')),
+        h('div', { className: 'psx-set-events' },
+          h('span', { className: 'psx-muted' }, t('settingsRecent')),
+          events.length
+            ? h('ul', null, events.map(function (event, index) {
+                var when = event && typeof event.ms === 'number' ? new Date(event.ms).toLocaleTimeString() : ''
+                var what = (event && event.kind ? event.kind : '?') + (event && event.outcome ? ' · ' + event.outcome : '')
+                return h('li', { key: index }, h('span', { className: 'psx-muted' }, when + '  '), what)
+              }))
+            : h('p', { className: 'psx-muted', style: { margin: '2px 0 0' } }, t('settingsNoEvents'))
+        )
+      )
+    }
+
     function registerCommands(ctx) {
       if (!commandsEnabled() || !ctx || typeof ctx.inject !== 'function') return
       commands.enabled = true
@@ -2074,6 +2172,14 @@ window.__ModuleLoader__.load({
           id: 'prompt-scheduler-button',
           order: 90,
         }, ComposerButton)
+      })
+      slots.inject('settings.section', function () {
+        return slots.register({
+          name: 'settings.section',
+          id: 'prompt-scheduler',
+          order: 80,
+          label: tr('settingsTitle'),
+        }, SettingsSection)
       })
       slots.inject('shell.overlay', function () {
         return slots.register({

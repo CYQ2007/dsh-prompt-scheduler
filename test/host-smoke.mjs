@@ -375,6 +375,12 @@ async function main() {
     checkEqual('/timer 空会话', [emptyTimer.body?.ok, emptyTimer.body?.timer], [true, null])
     checkEqual('/timer 返回 nowMs', emptyTimer.body?.nowMs, nowMs)
     checkEqual('/timer 缺 sessionId -> invalid_session', (await callRoute(handler, '/timer', {})).body?.code, 'invalid_session')
+    const diag = await callRoute(handler, '/diagnostics', {})
+    checkEqual('/diagnostics ok', diag.body?.ok, true)
+    checkEqual('/diagnostics 返回日志路径', typeof diag.body?.logPath === 'string' && diag.body.logPath.endsWith('events.log'), true)
+    checkEqual('/diagnostics 返回定时文件路径', typeof diag.body?.timerPath === 'string' && diag.body.timerPath.endsWith('timer.json'), true)
+    checkEqual('/diagnostics 返回版本', typeof diag.body?.version === 'string' && diag.body.version.length > 0, true)
+
     checkEqual('/timer 空会话时 otherTimers 为空数组', Array.isArray(emptyTimer.body?.otherTimers) && emptyTimer.body.otherTimers.length === 0, true)
 
     // 其他会话的定时：/timer 只返回本会话的 timer，但会把别的会话列进 otherTimers（避免静默消失）
