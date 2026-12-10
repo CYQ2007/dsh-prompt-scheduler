@@ -16,8 +16,14 @@
 
 ### 命令在哪运行
 
-README 和本文档里的 `powershell` 代码块都在 **Windows 终端**（`Win + X` → 终端/PowerShell）里运行，
-**不是 dsh 的聊天框**。若提示 `dsh : 无法将"dsh"项识别为...`，说明没装 CLI，改用界面安装。
+README 和本文档里的终端命令都在**系统终端**里运行，**不是 dsh 的聊天框**：
+
+- Windows：`Win + X` → 终端 / PowerShell（示例用 `powershell` 标注）
+- macOS：终端（Terminal）或 iTerm
+- Linux：任意 shell（示例用 `bash` 标注）
+
+命令本身（`dsh plugin …`、`npm …`）在各系统一致，只有路径写法不同：Windows 用 `%USERPROFILE%\`，
+macOS/Linux 用 `~/`。若提示 `dsh` 不是可识别的命令，说明没装 CLI，改用界面安装。
 
 ### 安装源
 
@@ -38,7 +44,7 @@ README 和本文档里的 `powershell` 代码块都在 **Windows 终端**（`Win
 
 ## 本地开发流程
 
-```powershell
+```bash
 git clone https://github.com/CYQ2007/dsh-prompt-scheduler.git
 cd dsh-prompt-scheduler
 
@@ -62,7 +68,7 @@ npm run pack:dry
 
 ## 把插件装进本机 dsh 验证
 
-```powershell
+```bash
 # 把当前目录作为 bundle 装进某个 profile（会以 link 方式引用，改代码后热加载）
 dsh plugin --profile <profile> add <本目录绝对路径>
 ```
@@ -140,5 +146,5 @@ dsh plugin --profile <profile> add <本目录绝对路径>
 
 ## 报告问题
 
-- Bug：用 issue 模板，附 dsh 版本（设置页可见）、操作系统、复现步骤、以及 `%USERPROFILE%\.dsh` 里与插件相关的日志行。
+- Bug：用 issue 模板，附 dsh 版本（设置页可见）、操作系统、复现步骤、以及 `$DSH_HOME`（默认 `~/.dsh`，Windows `%USERPROFILE%\.dsh`）里与插件相关的日志行。
 - 安全：不要开公开 issue，见 [SECURITY.md](SECURITY.md)。

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/dsh-prompt-scheduler?label=npm)](https://www.npmjs.com/package/dsh-prompt-scheduler)
 
-**Arms a timer on the composer's send button**: at the chosen time the plugin presses send for you,
+**Arms a timer on the composer**: at the chosen time the plugin presses send for you,
 and what leaves the composer is **whatever is in it at that moment**.
 
 中文: [README.md](README.md)
@@ -39,7 +39,7 @@ dsh-prompt-scheduler
 
 **Command line** (`desktop` is the desktop build's profile):
 
-```powershell
+```bash
 dsh plugin --profile desktop add dsh-prompt-scheduler
 ```
 
@@ -85,11 +85,14 @@ Sources, in order: this plugin's config → local `cost-meter` ledger (optional)
 
 Usually nothing to do: `timeZone` defaults to `Asia/Shanghai` and everything else has a built-in value.
 
-To change it, edit (replace `<user>`):
+To change it, edit `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (`desktop` is the profile name):
 
-```
-%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
-```
+| OS | Path (`$DSH_HOME` default) |
+|---|---|
+| Windows | `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` |
+| macOS / Linux | `~/.dsh/profiles/desktop/cordis.patch.yml` |
+
+> If `DSH_HOME` is set, both dsh and the plugin use it instead of the default.
 
 and append (two-space indentation), then restart dsh:
 
@@ -105,9 +108,16 @@ A broken config never blocks startup: the plugin falls back to the built-in rule
 ## "It did not send" — read the event log first
 
 Every decision point is appended to one file, so diagnosis never needs the UI.
-Run this in a **Windows terminal**:
+The file is `$DSH_HOME/storages/prompt-scheduler/events.log`. The simplest way is to open it in any editor.
+For the last 20 lines:
+
+```bash
+# macOS / Linux
+tail -n 20 ~/.dsh/storages/prompt-scheduler/events.log
+```
 
 ```powershell
+# Windows PowerShell
 Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 20
 ```
 
@@ -130,9 +140,9 @@ in the browser console prints the live client state.
 
 **For contributors only.** `cd` into your clone first (the path below is an example), with Node ≥ 22 and npm:
 
-```powershell
+```bash
 # replace with where you cloned the repository
-cd "D:\code\dsh-prompt-scheduler"
+cd /path/to/dsh-prompt-scheduler   # Windows: cd "D:\code\dsh-prompt-scheduler"
 npm run check           # syntax + client static checks
 npm run check:manifest  # manifest, locale, files whitelist
 npm test                # 7 + 22 + 132 host assertions + 9 client tests

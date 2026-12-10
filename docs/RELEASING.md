@@ -1,4 +1,7 @@
-# 发布检查单（RELEASING）
+# 发布检查单
+
+> 本文命令跨平台：`git` / `npm` 在 Windows PowerShell、macOS、Linux 下一致；
+> 只有路径写法不同（Windows `%USERPROFILE%`，macOS/Linux `~`）。示例块标注 `powershell` 的属于 Windows 专属操作。（RELEASING）
 
 > **English summary.** The release checklist: version + CHANGELOG, tag-driven publishing through
 > GitHub Actions with npm **trusted publishing (OIDC)** — no token, no interactive 2FA — plus the

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/dsh-prompt-scheduler?label=npm)](https://www.npmjs.com/package/dsh-prompt-scheduler)
 
-**给输入框的发送按钮旁加一个定时**：到点由插件替你按下发送，发出去的是**那一刻输入框里的内容**。
+**给输入框加一个定时**：到点由插件替你按下发送，发出去的是**那一刻输入框里的内容**。
 
 English: [README.en.md](README.en.md)
 
@@ -34,7 +34,7 @@ dsh-prompt-scheduler
 
 **命令行**（`desktop` 换成你的 profile 名）：
 
-```powershell
+```bash
 dsh plugin --profile desktop add dsh-prompt-scheduler
 ```
 
@@ -82,11 +82,14 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
 
 **一般不需要改**：默认 `timeZone` 就是 `Asia/Shanghai`，其余都有内置值。
 
-要改的话，配置文件在（`<用户名>` 换成你自己的）：
+要改的话，配置文件在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（`desktop` 换成你的 profile 名）：
 
-```
-%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
-```
+| 系统 | 路径（`$DSH_HOME` 默认值） |
+|---|---|
+| Windows | `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` |
+| macOS / Linux | `~/.dsh/profiles/desktop/cordis.patch.yml` |
+
+> 如果你设过环境变量 `DSH_HOME`，插件与 dsh 都从那里找，不再用默认目录。
 
 用记事本 / VS Code 打开，在文件末尾加一段（注意缩进是两个空格），保存后**重启 dsh**：
 
@@ -101,14 +104,20 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
 
 ## 到点没发出去？先看事件日志
 
-插件把每个决策点写进一个文件，不用点界面就能查（**在 Windows 终端里运行**）：
+插件把每个决策点写进一个文件，不用点界面就能查。文件位置是 `$DSH_HOME/storages/prompt-scheduler/events.log`：
+
+**最简单的办法**：用任意编辑器直接打开这个文件（Windows 记事本 / VS Code / macOS 文本编辑都行）。
+
+要看最后 20 条，用各系统自带的命令：
+
+```bash
+# macOS / Linux
+tail -n 20 ~/.dsh/storages/prompt-scheduler/events.log
+```
 
 ```powershell
-# 看最近 20 条
+# Windows PowerShell
 Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 20
-
-# 文件位置（实际路径，$DSH_HOME 就是这个目录）
-# %USERPROFILE%\.dsh\storages\prompt-scheduler\events.log
 ```
 
 每行一个 JSON，超过 256 KiB 自动滚成 `events.log.1`：
@@ -177,7 +186,7 @@ scripts/              语法检查 / client 静态检查 / i18n 检查 / 包清�
 
 ### 开发
 
-```powershell
+```bash
 npm ci                             # 仅测试依赖
 npm run check && npm test          # 语法 / 清单 / 单测 / 客户端测试
 ```
