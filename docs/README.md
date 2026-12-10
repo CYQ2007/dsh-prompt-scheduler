@@ -17,8 +17,6 @@
 | 文档 | 内容 |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 分层、数据流、依赖的四个扩展点 |
-| [DECISIONS.md](DECISIONS.md) | 决策记录：为什么定时的是动作、为什么留 HTTP 路由、为什么不支持重复定时 |
-| [MOBILE.md](MOBILE.md) | 移动端现状（社区方案对比）与适配原则、验收清单 |
 | [RELEASING.md](RELEASING.md) | 发版检查单、OIDC 信任发布配置与自检、本地兜底 |
 | [UPSTREAM.md](UPSTREAM.md) | 如何核对新 dsh 版本是否仍支持我们的扩展点 |
 

@@ -214,9 +214,8 @@ MIT © 2026 CYQ2007，见 [LICENSE](LICENSE)。贡献方式见 [CONTRIBUTING.md]
 - [CONTRIBUTING.md](CONTRIBUTING.md)（[English](CONTRIBUTING.en.md)）：本地开发、测试纪律、提交规范
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)：行为准则（中英双语）
 - [SECURITY.md](SECURITY.md)：安全问题报告方式与安全边界
-- [docs/MOBILE.md](docs/MOBILE.md)：移动端现状与适配原则
 
 完整文档索引见 [docs/README.md](docs/README.md)。
 
-> 长期项目文档：[决策记录](docs/DECISIONS.md) ·
+### 路线图
 > [架构](docs/ARCHITECTURE.md) · [上游跟进](docs/UPSTREAM.md) · [发布检查单](docs/RELEASING.md)

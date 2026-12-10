@@ -73,8 +73,6 @@ const requiredFiles = [
   'SECURITY.md',
   'docs/README.md',
   'docs/ARCHITECTURE.md',
-  'docs/DECISIONS.md',
-  'docs/MOBILE.md',
   'docs/RELEASING.md',
   'docs/UPSTREAM.md',
   'LICENSE',

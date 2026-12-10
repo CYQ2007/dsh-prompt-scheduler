@@ -25,6 +25,8 @@ const INTERNAL_NAMES = [
   'docs/MAINTAINING.md',
   'docs/OSS-HANDBOOK-zh.md',
   'docs/ui-reference.md',
+  'docs/DECISIONS.md',
+  'docs/MOBILE.md',
   'CONTRACT.md',
 ]
 

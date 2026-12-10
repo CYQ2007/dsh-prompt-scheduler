@@ -182,7 +182,6 @@ The full documentation index (with English summaries) lives in [docs/README.md](
 - [CONTRIBUTING.en.md](CONTRIBUTING.en.md) (also [中文](CONTRIBUTING.md)): local setup, test discipline, commit style
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): bilingual code of conduct
 - [SECURITY.md](SECURITY.md): how to report vulnerabilities, and the security boundaries
-- [docs/MOBILE.md](docs/MOBILE.md): mobile surfaces and our adaptation policy
 
 ## License
 

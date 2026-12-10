@@ -85,7 +85,7 @@ The conversation is not the archive: **a change only counts once it is in the re
 | Trigger | Update |
 |---|---|
 | Any code change | `CHANGELOG.md` (Unreleased or the current version) |
-| A decision with trade-offs | `docs/DECISIONS.md` (add `D<n>`: decision, reason, cost, rejected options) |
+| A decision with trade-offs | the maintainer decision log (outside this repo): add `D<n>` with decision, reason, cost and rejected options |
 | Layers / data flow / interface changes | `docs/ARCHITECTURE.md` and the API table in `README.md` |
 | A release | `CHANGELOG.md` + anything new in `docs/RELEASING.md` + `git tag` |
 
