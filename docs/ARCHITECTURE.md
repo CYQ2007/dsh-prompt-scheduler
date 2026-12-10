@@ -34,6 +34,7 @@
                                 │ POST /__dsh-prompt-scheduler/{snapshot,timer,timer/set,timer/clear,timer/report,events}
 ┌───────────────────────────────▼─────────────────────────────────────┐
 │ Host（index.js 只做装配 + lib/*.js 分层）—— 只算峰谷、只存截止时间，绝不发送 │
+│  ├─ lib/storage-config.js  GUI 配置（config.json，原子写）   │
 │  ├─ lib/routes.js     路由层：子路径 → 业务操作 → JSON（任何异常收敛成 JSON） │
 │  ├─ lib/http.js       传输层：前缀、CSRF 头、请求体上限、响应写出             │
 │  ├─ lib/operations.js 业务层：deadline 读写 + 事件记录（HTTP 与工具共用）    │

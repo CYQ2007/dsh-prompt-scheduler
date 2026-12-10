@@ -91,7 +91,13 @@ window.__ModuleLoader__.load({
         settingsCopied: '已复制',
         settingsRefresh: '刷新',
         settingsNoEvents: '暂无事件',
-        settingsHint: '这里只读：改配置请编辑上面的文件后重启 dsh。',
+        settingsHint: '改配置可在这里保存（写入 config.json，立即生效）；复杂字段仍走文件。',
+        settingsTimeZone: '时区',
+        settingsHolidays: '节假日（YYYY-MM-DD，每行一个）',
+        settingsSave: '保存',
+        settingsReset: '恢复默认',
+        settingsSaved: '已保存并生效',
+        settingsSaveFailed: '保存失败：',
         pickDate: '选择日期',
         pickTime: '选择时间',
         confirmPick: '确定',
@@ -157,7 +163,13 @@ window.__ModuleLoader__.load({
         settingsCopied: 'Copied',
         settingsRefresh: 'Refresh',
         settingsNoEvents: 'No events yet',
-        settingsHint: 'Read-only: edit the config file above and restart dsh to change settings.',
+        settingsHint: 'Edited values are saved to config.json and apply immediately; complex fields still live in the file.',
+        settingsTimeZone: 'Time zone',
+        settingsHolidays: 'Holidays (YYYY-MM-DD, one per line)',
+        settingsSave: 'Save',
+        settingsReset: 'Reset to defaults',
+        settingsSaved: 'Saved and applied',
+        settingsSaveFailed: 'Save failed: ',
         pickDate: 'Pick a date',
         pickTime: 'Pick a time',
         confirmPick: 'Done',
@@ -190,6 +202,11 @@ window.__ModuleLoader__.load({
       '.psx-set-row{display:flex;align-items:center;gap:8px}' +
       '.psx-set-k{width:72px;flex:none;color:var(--dsw-alias-label-secondary)}' +
       '.psx-set-v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:11px}' +
+      '.psx-set-form{display:flex;flex-direction:column;gap:6px;margin-top:2px}' +
+      '.psx-set-field{display:flex;align-items:flex-start;gap:8px}.psx-set-field .psx-set-k{padding-top:5px}' +
+      '.psx-set-input{flex:1;min-width:0}' +
+      '.psx-set-area{flex:1;min-width:0;height:auto;padding:6px 8px;resize:vertical;line-height:17px}' +
+      '.psx-set-actions{display:flex;gap:8px;padding-left:80px}' +
       '.psx-set-events ul{margin:4px 0 0;padding-left:16px}.psx-set-events li{margin:2px 0}' +
       '.psx-armed{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px;line-height:18px}' +
       '.psx-armed>b{font-variant-numeric:tabular-nums;font-weight:600}' +
@@ -2031,6 +2048,51 @@ window.__ModuleLoader__.load({
       var [info, setInfo] = React.useState(null)
       var [events, setEvents] = React.useState([])
       var [copied, setCopied] = React.useState('')
+      var [draftZone, setDraftZone] = React.useState('')
+      var [draftHolidays, setDraftHolidays] = React.useState('')
+      var [saving, setSaving] = React.useState(false)
+      var [message, setMessage] = React.useState('')
+
+      function applyConfigData(data) {
+        if (!data || !data.config) return
+        setDraftZone(data.config.timeZone || '')
+        setDraftHolidays(Array.isArray(data.config.peakHolidays) ? data.config.peakHolidays.join('\n') : '')
+      }
+
+      function saveConfig() {
+        setSaving(true)
+        setMessage('')
+        callHost('/settings/config/set', {
+          timeZone: draftZone,
+          peakHolidays: draftHolidays,
+        }).then(function (data) {
+          setSaving(false)
+          if (data && data.ok) {
+            applyConfigData(data)
+            setMessage(t('settingsSaved'))
+          } else {
+            setMessage(t('settingsSaveFailed') + ((data && (data.code || data.message)) || 'unknown'))
+          }
+        }, function () {
+          setSaving(false)
+          setMessage(t('settingsSaveFailed') + 'host-unreachable')
+        })
+      }
+
+      function resetConfig() {
+        setSaving(true)
+        setMessage('')
+        callHost('/settings/config/reset', {}).then(function (data) {
+          setSaving(false)
+          if (data && data.ok) {
+            applyConfigData(data)
+            setMessage(t('settingsSaved'))
+          }
+        }, function () {
+          setSaving(false)
+          setMessage(t('settingsSaveFailed') + 'host-unreachable')
+        })
+      }
 
       function load() {
         callHost('/diagnostics', {}).then(function (data) {
@@ -2038,6 +2100,9 @@ window.__ModuleLoader__.load({
         }, function () { /* host 未就绪时留给刷新 */ })
         callHost('/events', { limit: 8 }).then(function (data) {
           setEvents((data && data.events) || [])
+        }, function () { /* ignore */ })
+        callHost('/settings/config', {}).then(function (data) {
+          applyConfigData(data)
         }, function () { /* ignore */ })
       }
       React.useEffect(function () { load() }, [])
@@ -2079,6 +2144,32 @@ window.__ModuleLoader__.load({
         row('log', t('settingsLog'), info.logPath),
         row('timer', t('settingsTimer'), info.timerPath),
         h('p', { className: 'psx-muted psx-set-hint', style: { margin: 0 } }, t('settingsHint')),
+        h('div', { className: 'psx-set-form' },
+          h('label', { className: 'psx-set-field' },
+            h('span', { className: 'psx-set-k' }, t('settingsTimeZone')),
+            h('input', {
+              className: 'psx-input psx-set-input',
+              value: draftZone,
+              spellCheck: false,
+              onChange: function (event) { setDraftZone(event.target.value) },
+            })
+          ),
+          h('label', { className: 'psx-set-field' },
+            h('span', { className: 'psx-set-k' }, t('settingsHolidays')),
+            h('textarea', {
+              className: 'psx-input psx-set-area',
+              value: draftHolidays,
+              rows: 3,
+              spellCheck: false,
+              onChange: function (event) { setDraftHolidays(event.target.value) },
+            })
+          ),
+          h('div', { className: 'psx-set-actions' },
+            h('button', { type: 'button', className: 'psx-btn-primary', disabled: saving, onClick: saveConfig }, saving ? t('loading') : t('settingsSave')),
+            h('button', { type: 'button', className: 'psx-btn-ghost', disabled: saving, onClick: resetConfig }, t('settingsReset'))
+          ),
+          message ? h('p', { className: 'psx-muted', style: { margin: 0 } }, message) : null
+        ),
         h('div', { className: 'psx-set-events' },
           h('span', { className: 'psx-muted' }, t('settingsRecent')),
           events.length

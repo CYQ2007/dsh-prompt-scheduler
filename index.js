@@ -17,6 +17,7 @@
 import { normalizeConfig } from './lib/peak.js'
 import { createTimerStore, defaultTimerPath } from './lib/deadline.js'
 import { createEventLog } from './lib/events.js'
+import { defaultConfigPath, readStoredConfig } from './lib/storage-config.js'
 import { registerRoute } from './lib/routes.js'
 import { registerTool } from './lib/tool.js'
 import { createLogger } from './lib/util.js'
@@ -33,7 +34,10 @@ export const inject = []
  */
 export function apply(ctx, config) {
   const rawConfig = config && typeof config === 'object' && !Array.isArray(config) ? config : {}
-  const cfg = normalizeConfig(rawConfig)
+  // 默认值 < cordis.patch.yml < 设置页写入的 config.json
+  const baseConfig = normalizeConfig(rawConfig)
+  const cfg = normalizeConfig(Object.assign({}, rawConfig, readStoredConfig()))
+  const runtime = { cfg, base: baseConfig, configPath: defaultConfigPath() }
   const logger = createLogger()
   const store = createTimerStore({ filePath: defaultTimerPath(), logger })
   // 事件日志是旁路：写失败只 warn，从不让它影响定时与发送。
@@ -45,6 +49,6 @@ export function apply(ctx, config) {
     logger.warn?.('读取 timer.json 失败（继续以空状态运行）', error)
   }
 
-  registerRoute(ctx, cfg, store, events)
+  registerRoute(ctx, cfg, store, events, runtime)
   registerTool(ctx, cfg, store, events)
 }

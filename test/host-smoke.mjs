@@ -381,6 +381,34 @@ async function main() {
     checkEqual('/diagnostics 返回定时文件路径', typeof diag.body?.timerPath === 'string' && diag.body.timerPath.endsWith('timer.json'), true)
     checkEqual('/diagnostics 返回版本', typeof diag.body?.version === 'string' && diag.body.version.length > 0, true)
 
+    // 设置页的配置读写：只写插件自己的 config.json，绝不改 cordis.patch.yml
+    const configFile = path.join(homeMain, 'storages', 'prompt-scheduler', 'config.json')
+    const readCfg = await callRoute(handler, '/settings/config', {})
+    checkEqual('/settings/config 默认时区', readCfg.body?.config?.timeZone, 'Asia/Shanghai')
+    checkEqual('/settings/config 可编辑字段', readCfg.body?.editable, ['timeZone', 'peakHolidays'])
+    const setCfg = await callRoute(handler, '/settings/config/set', { timeZone: 'UTC', peakHolidays: '2026-12-25\n2027-01-01' })
+    checkEqual('/settings/config/set 时区生效', setCfg.body?.config?.timeZone, 'UTC')
+    checkEqual('/settings/config/set 节假日解析', setCfg.body?.config?.peakHolidays, ['2026-12-25', '2027-01-01'])
+    checkEqual('/settings/config/set 落盘', JSON.parse(fs.readFileSync(configFile, 'utf8')).timeZone, 'UTC')
+    checkEqual(
+      '/settings/config/set 拒绝非法时区',
+      (await callRoute(handler, '/settings/config/set', { timeZone: 'Mars/Base' })).body?.code,
+      'invalid_timezone',
+    )
+    checkEqual(
+      '/settings/config/set 拒绝非法日期',
+      (await callRoute(handler, '/settings/config/set', { peakHolidays: '2026/12/25' })).body?.code,
+      'invalid_holiday',
+    )
+    checkEqual(
+      '/settings/config/set 拒绝未知字段',
+      (await callRoute(handler, '/settings/config/set', { peakWindows: [] })).body?.code,
+      'unknown_field',
+    )
+    const resetCfg = await callRoute(handler, '/settings/config/reset', {})
+    checkEqual('/settings/config/reset 回到默认', resetCfg.body?.config?.timeZone, 'Asia/Shanghai')
+    checkEqual('/settings/config/reset 删除文件', fs.existsSync(configFile), false)
+
     checkEqual('/timer 空会话时 otherTimers 为空数组', Array.isArray(emptyTimer.body?.otherTimers) && emptyTimer.body.otherTimers.length === 0, true)
 
     // 其他会话的定时：/timer 只返回本会话的 timer，但会把别的会话列进 otherTimers（避免静默消失）

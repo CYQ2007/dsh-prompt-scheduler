@@ -85,6 +85,10 @@ Sources, in order: this plugin's config → local `cost-meter` ledger (optional)
 
 Usually nothing to do: `timeZone` defaults to `Asia/Shanghai` and everything else has a built-in value.
 
+**From dsh settings**: Settings → **Timed send** edits `timeZone` and `peakHolidays`; the values are
+written to `$DSH_HOME/storages/prompt-scheduler/config.json` and apply immediately (cordis.patch.yml
+is never touched). `peakWindows` still lives in the file.
+
 To change it, edit `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (`desktop` is the profile name):
 
 | OS | Path (`$DSH_HOME` default) |
@@ -102,7 +106,8 @@ and append (two-space indentation), then restart dsh:
     timeZone: Asia/Shanghai
 ```
 
-Optional fields: `peakWindows` (UTC windows), `peakHolidays`, `peakEffectiveAt`.
+Optional fields: `peakWindows` (UTC windows) and `peakHolidays`.
+Precedence: the settings-written `config.json` > `cordis.patch.yml` > built-in defaults.
 A broken config never blocks startup: the plugin falls back to the built-in rules.
 
 ## "It did not send" — read the event log first

@@ -7,6 +7,26 @@
 
 暂无。
 
+## [0.7.6] - 2026-12-10
+
+### Added
+
+- **设置页「定时发送」小节**（dsh 设置 → 定时发送）：显示插件版本、配置文件路径、事件日志路径、
+  定时数据路径、最近 8 条事件，每行可复制；另提供 `timeZone` 与 `peakHolidays` 的编辑。
+- **GUI 配置写入插件自己的 `config.json`**（`$DSH_HOME/storages/prompt-scheduler/config.json`，原子写），
+  **不改 `cordis.patch.yml`**——那个文件混着所有插件的配置，写坏一个缩进可能让 profile 起不来。
+  优先级：`config.json` > `cordis.patch.yml` > 内置默认；保存后立即生效。复杂字段（`peakWindows`）仍走文件。
+- Host 新增 `/diagnostics`、`/settings/config`、`/settings/config/set`、`/settings/config/reset`。
+
+### Fixed
+
+- README 把 `peakEffectiveAt` 写成可选字段，但代码从未支持，已删除并说明真实字段。
+
+### Changed
+
+- `docs/DECISIONS.md`、`docs/MOBILE.md` 归入维护者内部记录（与 PROGRESS/REVIEW/PLAN 等一致），
+  不再随公开仓库发布；`docs/` 只保留 ARCHITECTURE / RELEASING / UPSTREAM / 索引。
+
 
 ## [0.7.5] - 2026-12-09
 
