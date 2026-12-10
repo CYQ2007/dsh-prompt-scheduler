@@ -13,7 +13,7 @@ Thanks for taking a look. This is a small plugin, so the rules are short.
 
 ## Local development loop
 
-```powershell
+```bash
 git clone https://github.com/CYQ2007/dsh-prompt-scheduler.git
 cd dsh-prompt-scheduler
 npm ci                 # test-only dependencies (jsdom, react, react-dom)
@@ -25,11 +25,11 @@ The package itself has **no runtime dependencies**; `npm ci` only installs what 
 
 ## Try it in dsh
 
-```powershell
+```bash
 dsh plugin --profile desktop add link:"<path to your checkout>"
 ```
 
-Restart dsh, reload the page (`Ctrl + R`), and the clock button appears next to send.
+Restart dsh, reload the page (`Ctrl + R`), and the clock button appears in the composer's right cluster (left of the model selector).
 Host-side changes need a restart; client-side changes only need a page reload.
 
 ## Branches and commits
