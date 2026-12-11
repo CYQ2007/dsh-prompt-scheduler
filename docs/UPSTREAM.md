@@ -112,3 +112,31 @@
 
 `package.json` 的 `compatibility` 已加 `0.2.3-alpha.1…alpha.4`。
 **尚未真机验证**：alpha 需要装 alpha 版 dsh 才能端到端跑；当前结论只基于源码核对。
+
+## dsh 0.3.0-alpha.1 核对（2026-12-11）
+
+上游跳号：`0.2.3` 的 rc 还没出，直接从 `0.2.3-alpha.4` 跳到 **`dsh-v0.3.0-alpha.1`**（GitHub Releases，
+桌面版；npm 的 `alpha` 标签仍停在 `0.2.3-alpha.4`，**npm 包尚未发布 0.3.0**）。
+
+按 tag `dsh-v0.3.0-alpha.1` 的源码逐项核对（不是真机验证）：
+
+| 依赖点 | 0.3.0-alpha.1 |
+|---|---|
+| 槽位 `conversation.input.right` | ✅ 仍在（list / session scope） |
+| 槽位渲染顺序 `input.right → input.model → input.activity → 发送键` | ✅ 未变（`skeleton/InputBar.tsx`） |
+| `[data-composer-card]` | ✅ 仍在（同一文件） |
+| 发送键的 `aria-label`（动态 `primaryLabel`，运行中切 `input.stop`） | ✅ 仍是可访问名称，正则仍能匹配 |
+| 槽位 `settings.section` | ✅ 仍在；外壳新增 `settings.section.view`（factory），`settings.section` 作为其子列表 |
+| Host 的 `webServer.register` / `tools.register` | ✅ 未在变更说明里列出 |
+
+新增可用点：
+
+- **`conversation.input.overlay`**：composer 卡片的锚点容器（0.2.2 没有）。以后可以用它替代
+  "读发送键矩形 + overlay 定位"的做法，卡片定位会更稳（当前实现仍用 `shell.overlay` + rect）。
+
+升级说明里与本插件相关的条目：无。列出的破坏性变更（移除 `agent-loop` / 声明式 `agents`、把
+`dsh-session-projection` 状态挪进 `SessionData`）都是 Agent/会话投影插件的事，我们不使用。
+
+**结论：没有真机验证前不写进 `compatibility`。** 等 0.3.0 的 npm 包发布或桌面版可装，跑一遍
+卡片、发送、跨会话、设置页四个场景后再加。
+
