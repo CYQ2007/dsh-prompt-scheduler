@@ -18,15 +18,9 @@ Thumbs.db
 # Local-only research notes — deliberately NOT part of the public repo:
 # they quote another product's internals and a superseded internal contract.
 CONTRACT.md
-docs/ui-reference.md
 
-# 维护者内部记录（只存在于仓库外的 notes 目录；不要提交回来）
-# 这些文件曾进入过历史，2026-12-09 已用 filter-repo 清洗；这里拦住"手滑再提交一次"。
-docs/PROGRESS.md
-docs/REVIEW.md
-docs/PLAN.md
-docs/MAINTAINING.md
-docs/OSS-HANDBOOK-zh.md
+# 维护者内部记录已移到仓库外（notes/ 与 backups/ 仍拦住"手滑复制进来"）；
+# 逐文件的拦截由 scripts/check-public.mjs 负责（它检查"是否被 git 跟踪"）。
 notes/
 internal/
 *.bundle

@@ -7,7 +7,23 @@
 
 暂无。
 
-## [0.7.6] - 2026-12-10
+## [0.7.7] - 2026-12-11
+
+### Changed
+
+- **时区默认跟随系统**：以前默认固定写死 `Asia/Shanghai`，与"定时本来就是按系统时间"的直觉不符。
+  现在 `timeZone` 缺省时取操作系统时区（`Intl.DateTimeFormat().resolvedOptions().timeZone`），
+  取不到才回退 `Asia/Shanghai`。峰谷判断仍按 DeepSeek 的 UTC 规则，时区只影响**显示**。
+- **设置页的时区改为下拉选择**：第一项「跟随系统（当前时区）」，另有 8 个常用时区；
+  不再要求手动输入 IANA 字符串（写错会被拒绝）。选择「跟随系统」保存空串，即回到系统时区。
+
+### Docs
+
+- README / README.en 同步：默认时区、下拉选择、`config.json` 优先级与"不改 cordis.patch.yml"的说明。
+- `.gitignore` 删掉已移出仓库的逐文件条目，改为保留 `notes/`、`internal/`、`*.bundle`、`backups/`；
+  逐文件拦截仍由 `scripts/check-public.mjs` 负责。
+
+## [0.7.6] - 2026-12-10（未单独发布，内容并入 0.7.7）
 
 ### Added
 

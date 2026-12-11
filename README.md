@@ -82,9 +82,11 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
 
 **一般不需要改**：默认 `timeZone` 就是 `Asia/Shanghai`，其余都有内置值。
 
-**在 dsh 设置里改**：设置 → **定时发送**，可以改 `timeZone` 和 `peakHolidays`（保存到
-`$DSH_HOME/storages/prompt-scheduler/config.json`，立即生效，不动 `cordis.patch.yml`）。
-复杂字段（`peakWindows`）仍通过下面的文件改。
+**默认跟随系统时区**：所有时间按你操作系统的时区显示（谷时判断仍按 DeepSeek 的 UTC 规则换算）。
+
+**在 dsh 设置里改**：设置 → **定时发送**，时区是下拉选择（第一项「跟随系统」，另有常用时区），
+还能改 `peakHolidays`；保存到 `$DSH_HOME/storages/prompt-scheduler/config.json`，立即生效，
+**不动 `cordis.patch.yml`**。复杂字段（`peakWindows`）仍通过下面的文件改。
 
 要改的话，配置文件在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（`desktop` 换成你的 profile 名）：
 

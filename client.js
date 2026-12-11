@@ -93,6 +93,7 @@ window.__ModuleLoader__.load({
         settingsNoEvents: '暂无事件',
         settingsHint: '改配置可在这里保存（写入 config.json，立即生效）；复杂字段仍走文件。',
         settingsTimeZone: '时区',
+        settingsFollowSystem: '跟随系统',
         settingsHolidays: '节假日（YYYY-MM-DD，每行一个）',
         settingsSave: '保存',
         settingsReset: '恢复默认',
@@ -165,6 +166,7 @@ window.__ModuleLoader__.load({
         settingsNoEvents: 'No events yet',
         settingsHint: 'Edited values are saved to config.json and apply immediately; complex fields still live in the file.',
         settingsTimeZone: 'Time zone',
+        settingsFollowSystem: 'Follow system',
         settingsHolidays: 'Holidays (YYYY-MM-DD, one per line)',
         settingsSave: 'Save',
         settingsReset: 'Reset to defaults',
@@ -2043,20 +2045,41 @@ window.__ModuleLoader__.load({
      * dsh 设置页里的「定时发送」小节：只读诊断。
      * 配置与日志属于二级功能，放在设置里比塞进 composer 旁的卡片更合适。
      */
+    /** 常用时区选项（不追求全集；系统时区始终是第一项）。 */
+    var COMMON_TIME_ZONES = [
+      'Asia/Shanghai',
+      'Asia/Tokyo',
+      'Asia/Singapore',
+      'UTC',
+      'Europe/London',
+      'Europe/Berlin',
+      'America/New_York',
+      'America/Los_Angeles',
+    ]
+
     function SettingsSection() {
       var t = useT()
       var [info, setInfo] = React.useState(null)
       var [events, setEvents] = React.useState([])
       var [copied, setCopied] = React.useState('')
       var [draftZone, setDraftZone] = React.useState('')
+      var [systemZone, setSystemZone] = React.useState('')
       var [draftHolidays, setDraftHolidays] = React.useState('')
       var [saving, setSaving] = React.useState(false)
       var [message, setMessage] = React.useState('')
 
       function applyConfigData(data) {
         if (!data || !data.config) return
-        setDraftZone(data.config.timeZone || '')
-        setDraftHolidays(Array.isArray(data.config.peakHolidays) ? data.config.peakHolidays.join('\n') : '')
+        var overrides = data.overrides || {}
+        // 空串 = 跟随系统；有覆盖值时展示覆盖值。
+        setDraftZone(overrides.timeZone === undefined || overrides.timeZone === null ? '' : overrides.timeZone)
+        setSystemZone(data.systemTimeZone || '')
+        var holidays = Array.isArray(overrides.peakHolidays)
+          ? overrides.peakHolidays
+          : Array.isArray(data.config.peakHolidays)
+            ? data.config.peakHolidays
+            : []
+        setDraftHolidays(holidays.join('\n'))
       }
 
       function saveConfig() {
@@ -2147,12 +2170,19 @@ window.__ModuleLoader__.load({
         h('div', { className: 'psx-set-form' },
           h('label', { className: 'psx-set-field' },
             h('span', { className: 'psx-set-k' }, t('settingsTimeZone')),
-            h('input', {
+            h('select', {
               className: 'psx-input psx-set-input',
               value: draftZone,
-              spellCheck: false,
               onChange: function (event) { setDraftZone(event.target.value) },
-            })
+            },
+              h('option', { value: '' }, t('settingsFollowSystem') + (systemZone ? ' (' + systemZone + ')' : '')),
+              COMMON_TIME_ZONES.map(function (zone) {
+                return h('option', { key: zone, value: zone }, zone)
+              }),
+              draftZone && COMMON_TIME_ZONES.indexOf(draftZone) === -1
+                ? h('option', { key: draftZone, value: draftZone }, draftZone)
+                : null
+            )
           ),
           h('label', { className: 'psx-set-field' },
             h('span', { className: 'psx-set-k' }, t('settingsHolidays')),

@@ -85,9 +85,13 @@ Sources, in order: this plugin's config → local `cost-meter` ledger (optional)
 
 Usually nothing to do: `timeZone` defaults to `Asia/Shanghai` and everything else has a built-in value.
 
-**From dsh settings**: Settings → **Timed send** edits `timeZone` and `peakHolidays`; the values are
-written to `$DSH_HOME/storages/prompt-scheduler/config.json` and apply immediately (cordis.patch.yml
-is never touched). `peakWindows` still lives in the file.
+**The time zone follows your system by default** (peak windows are still computed from DeepSeek's UTC
+rules and only displayed in your zone).
+
+**From dsh settings**: Settings → **Timed send** offers a time-zone dropdown (first entry follows the
+system, then common zones) plus `peakHolidays`; values are written to
+`$DSH_HOME/storages/prompt-scheduler/config.json` and apply immediately (cordis.patch.yml is never
+touched). `peakWindows` still lives in the file.
 
 To change it, edit `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (`desktop` is the profile name):
 
