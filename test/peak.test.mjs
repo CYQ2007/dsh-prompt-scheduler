@@ -26,6 +26,7 @@ import {
   resolvePeakConfig,
   windowTexts,
 } from '../lib/peak.js'
+import { systemTimeZone } from '../lib/time.js'
 
 /** 默认配置（= cost-meter 当前默认值）。 */
 const CFG = builtinPeak()
@@ -438,14 +439,15 @@ test('resolvePeakConfig：插件 config 覆盖 peakWindows / peakHolidays', () =
 
 test('normalizeConfig：timeZone / 覆盖字段校验', () => {
   // 第 6 轮起只保留 timeZone 与 peakWindows/peakHolidays 覆盖（不再有 promptPrefix）
+  // 默认时区 = 系统时区（不再写死上海，CI 是 UTC）
   assert.deepEqual(normalizeConfig(undefined), {
-    timeZone: 'Asia/Shanghai',
+    timeZone: systemTimeZone(),
   })
   assert.deepEqual(normalizeConfig({ timeZone: '  UTC  ' }), {
     timeZone: 'UTC',
   })
   // 非法时区回退
-  assert.equal(normalizeConfig({ timeZone: 'Not/AZone' }).timeZone, 'Asia/Shanghai')
+  assert.equal(normalizeConfig({ timeZone: 'Not/AZone' }).timeZone, systemTimeZone())
   // 合法覆盖保留；非法覆盖丢弃（回退到账本/builtin）
   assert.deepEqual(normalizeConfig({ peakWindows: [{ start: 0, end: 1 }] }).peakWindows, [
     { start: 0, end: 1 },
@@ -457,6 +459,6 @@ test('normalizeConfig：timeZone / 覆盖字段校验', () => {
   // 未知字段（旧版的 promptPrefix / offPeakWindows）忽略
   assert.deepEqual(
     normalizeConfig({ promptPrefix: '【x】', offPeakWindows: [{ start: '00:30', end: '08:30' }] }),
-    { timeZone: 'Asia/Shanghai' },
+    { timeZone: systemTimeZone() },
   )
 })

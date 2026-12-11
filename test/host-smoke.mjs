@@ -385,7 +385,7 @@ const homeMain = makeHome('main')
     // 设置页的配置读写：只写插件自己的 config.json，绝不改 cordis.patch.yml
     const configFile = path.join(homeMain, 'storages', 'prompt-scheduler', 'config.json')
     const readCfg = await callRoute(handler, '/settings/config', {})
-    checkEqual('/settings/config 默认时区 = 系统时区', readCfg.body?.config?.timeZone, SYSTEM_ZONE)
+    checkEqual('/settings/config 默认时区 = patch 显式值', readCfg.body?.config?.timeZone, 'Asia/Shanghai')
     checkEqual('/settings/config 可编辑字段', readCfg.body?.editable, ['timeZone', 'peakHolidays'])
     const setCfg = await callRoute(handler, '/settings/config/set', { timeZone: 'UTC', peakHolidays: '2026-12-25\n2027-01-01' })
     checkEqual('/settings/config/set 时区生效', setCfg.body?.config?.timeZone, 'UTC')
@@ -406,6 +406,13 @@ const homeMain = makeHome('main')
       (await callRoute(handler, '/settings/config/set', { peakWindows: [] })).body?.code,
       'unknown_field',
     )
+    const systemInstance = applyInstance({ home: makeHome('system'), config: {} })
+    const systemCfg = await callRoute(systemInstance.state.route?.handler, '/settings/config', {})
+    checkEqual(
+      '/settings/config 无配置时 = 系统时区',
+      [systemCfg.body?.config?.timeZone, systemCfg.body?.overrides?.timeZone],
+      [SYSTEM_ZONE, null],
+    )
     const followSystem = await callRoute(handler, '/settings/config/set', { timeZone: '' })
     checkEqual(
       '/settings/config/set 空串=跟随系统',
@@ -413,7 +420,7 @@ const homeMain = makeHome('main')
       [true, SYSTEM_ZONE, ''],
     )
     const resetCfg = await callRoute(handler, '/settings/config/reset', {})
-    checkEqual('/settings/config/reset 回到系统时区', resetCfg.body?.config?.timeZone, SYSTEM_ZONE)
+    checkEqual('/settings/config/reset 回到 patch 显式值', resetCfg.body?.config?.timeZone, 'Asia/Shanghai')
     checkEqual('/settings/config/reset 删除文件', fs.existsSync(configFile), false)
 
     checkEqual('/timer 空会话时 otherTimers 为空数组', Array.isArray(emptyTimer.body?.otherTimers) && emptyTimer.body.otherTimers.length === 0, true)

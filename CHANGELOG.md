@@ -7,7 +7,14 @@
 
 暂无。
 
-## [0.7.8] - 2026-12-11
+## [0.7.9] - 2026-12-11
+
+### Fixed
+
+- **CI 第二处过期断言**：`peak.test.mjs` 的 `normalizeConfig` 用例仍期待默认时区是
+  `Asia/Shanghai`；改为与 `systemTimeZone()` 比较后，本地（Asia/Shanghai）与 CI（UTC）都成立。
+
+## [0.7.8] - 2026-12-11（未发布：CI 发现第二处过期断言，内容并入 0.7.9）
 
 ### Fixed
 

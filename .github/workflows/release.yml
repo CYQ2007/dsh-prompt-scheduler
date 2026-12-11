@@ -40,6 +40,9 @@ jobs:
 
       - name: Unit + client tests
         run: npm test
+        env:
+          # 固定时区，让"默认时区"类断言在 CI 上也确定（本机开发是 Asia/Shanghai）
+          TZ: UTC
 
       - name: Package contents dry run
         run: npm run pack:dry
