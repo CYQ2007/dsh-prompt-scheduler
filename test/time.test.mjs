@@ -16,6 +16,7 @@ import {
   normalizeLocalTime,
   parseClockString,
   parseDateString,
+  systemTimeZone,
   validTimeZone,
   zonedNow,
 } from '../lib/time.js'
@@ -58,8 +59,8 @@ test('zonedNow/formatInZone 按指定 IANA 时区取墙钟', () => {
   assert.equal(formatInZone(instant, SHANGHAI).time, '08:00:00')
   assert.equal(formatInZone(instant, NEW_YORK).time, '19:00:00')
 
-  // 非法时区回退默认时区，不抛错
-  assert.deepEqual(formatInZone(BASE, 'Not/AZone'), formatInZone(BASE, DEFAULT_TIME_ZONE))
+  // 非法时区回退**系统时区**（默认值不再写死上海），不抛错
+  assert.deepEqual(formatInZone(BASE, 'Not/AZone'), formatInZone(BASE, systemTimeZone()))
 })
 
 // ---------------------------------------------------------------------------
