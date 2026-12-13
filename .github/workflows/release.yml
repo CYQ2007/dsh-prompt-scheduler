@@ -129,9 +129,8 @@ jobs:
       # No NODE_AUTH_TOKEN, no `npm login`: npm detects the GitHub OIDC identity and
       # validates it against the trusted publisher configured for this package.
       #
-      # --provenance is deliberately NOT passed while the repository is private:
-      # npm only generates provenance for public repositories. Turn it on in the same
-      # commit that makes this repo public (see docs/RELEASING.md §0.1).
+      # The repository is public now, so --provenance stays on: npm signs a build
+      # attestation that ties the tarball to this repository and workflow.
       # 诊断用：只在手动触发时打印本次 OIDC 令牌的 claims（不含令牌本身），
       # 用来和 npmjs.com 上 Trusted Publisher 记录的 repository / workflow 对照。
       - name: OIDC claims (diagnostic)
@@ -147,7 +146,7 @@ jobs:
         id: publish
         if: steps.published.outputs.already != 'true'
         continue-on-error: true
-        run: npm publish --access public
+        run: npm publish --access public --provenance
 
       - name: Publish fallback notice
         if: steps.publish.outcome == 'failure'
