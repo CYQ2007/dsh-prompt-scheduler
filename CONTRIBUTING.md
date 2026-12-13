@@ -124,6 +124,7 @@ dsh plugin --profile <profile> add <本目录绝对路径>
 | 做了有取舍的决定 | 维护者内部决策记录（仓库外 notes）：新增 `D<n>`，写清决定、原因、代价、否决了什么 |
 | 改了分层 / 数据流 / 接口 | `docs/ARCHITECTURE.md` + `README.md` 的接口表 |
 | 发版 | `CHANGELOG.md` + `docs/RELEASING.md` 里踩到的新坑 + `git tag` |
+| 上游发了新 dsh | 跑 `npm run compat:smoke -- --dsh <版本>`，把结果写进 `docs/UPSTREAM.md` |
 
 写法要求：
 

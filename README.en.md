@@ -154,7 +154,7 @@ in the browser console prints the live client state.
 cd /path/to/dsh-prompt-scheduler   # Windows: cd "D:\code\dsh-prompt-scheduler"
 npm run check           # syntax + client static checks
 npm run check:manifest  # manifest, locale, files whitelist
-npm test                # 7 + 22 + 132 host assertions + 9 client tests
+npm test                # 7 + 22 + 148 host assertions + 9 client tests
 npm run pack:dry        # inspect what would be published
 ```
 
@@ -179,7 +179,19 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 ### Compatibility
 
 Verified on a real machine: dsh `0.2.1-rc.5`, `0.2.2-rc.1` … `0.2.2-rc.5`. Source-checked but not yet
-run on a device: `0.2.3-alpha.1` … `0.2.3-alpha.4`. It relies on four extension
+run on a device: `0.2.3-alpha.1` … `0.2.3-alpha.4`.
+
+Any new dsh build can be verified with one command (isolated install, never touches your profile):
+
+```bash
+npm run compat:smoke -- --dsh <version>
+# reuse an existing install to save a few minutes
+npm run compat:smoke -- --dsh-dir <dir>
+```
+
+It installs dsh into a temporary directory, boots a `web` profile, calls this plugin's Host routes
+and, unless `--skip-render` is passed, renders the page in a headless browser to confirm the clock
+button and the settings section actually appear. It relies on four extension
 points only: the `conversation.input.right` and `shell.overlay` slots, the composer's
 `[data-composer-card]` plus the send button's accessible name, the client `ctx.commandUi` service, and the
 Host's `webServer.register` and `tools.register`. See [docs/UPSTREAM.md](docs/UPSTREAM.md).

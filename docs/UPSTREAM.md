@@ -41,6 +41,10 @@
 
 ## 升级 dsh 后的核对步骤
 
+> 先跑自动化：`npm run compat:smoke -- --dsh <版本>`。它会在临时目录装 dsh、起一个 `web` profile、
+> 调本插件的 Host 路由，并用无头浏览器确认按钮与设置页小节渲染出来；**不碰你的真实 profile**。
+> 它通过之后，下面的人工核对才值得做。
+
 1. 用上游源码（你自己的 fork 也行）对比这几处：
    - `packages/client/ui-conversation`：composer 的槽位声明与 `conversation.input.right` 是否还在；
    - `packages/client/ui-slots`：`register` 的选项是否有变化（`id`/`order`/`label`/`inject`）；
