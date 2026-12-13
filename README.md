@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/dsh-prompt-scheduler?label=npm)](https://www.npmjs.com/package/dsh-prompt-scheduler)
 
-**给输入框加一个定时**：到点由插件替你按下发送，发出去的是**那一刻输入框里的内容**。
+**给输入框加一个「定时发送」**：到点由插件替你按下发送，发出去的是**那一刻输入框里的内容**。按钮在输入框右下角那一排、模型选择的左边。
 
 English: [README.en.md](README.en.md)
 

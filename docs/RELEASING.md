@@ -141,6 +141,17 @@ node --input-type=module -e "const d=await (await fetch('https://registry.npmjs.
 
 ## 3.6 两条实战教训（2026-12-09）
 
+### publish 现在是"尽力而为"（2026-12-13）
+
+release.yml 的 npm 发布步骤加了 continue-on-error：OIDC 被拒（例如仓库重建后 Trusted Publisher 对不上）时只告警、不把 Release 拖红，并在 workflow 的 Summary 里给出本机发布命令。所以看到"Release 全绿但 npm 没有新版本"时，先看 publish 步骤的告警：
+
+    cd <仓库>
+    npm publish --registry https://registry.npmjs.org
+
+发布后仍以官方注册表为准（见 §3.5）。这是刻意的取舍：GitHub Release 与 npm 发布是两件事，不该因为 npm 侧的 OIDC 配置问题让前者显示失败。
+
+## 3.6 两条实战教训（2026-12-09）
+
 ### 删库重建后，OIDC 绑定会失效
 
 GitHub 仓库删除再重建后，npm 的 Trusted Publisher 记录与新的仓库身份对不上，发布报
