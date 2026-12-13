@@ -149,7 +149,7 @@
 ```powershell
 # 临时目录 + 临时 DSH_HOME，绝不碰真实 profile
 npm install @deepseek-ai/dsh@0.3.0-rc.1
-dsh plugin --profile web add "link:D:\DeepSeek Harness\prompt-scheduler"
+dsh plugin --profile web add "link:<your checkout>"
 dsh --profile web --port 7395 --no-open
 ```
 
