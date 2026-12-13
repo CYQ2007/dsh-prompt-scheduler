@@ -37,7 +37,7 @@ export function apply(ctx, config) {
   // 默认值 < cordis.patch.yml < 设置页写入的 config.json
   const baseConfig = normalizeConfig(rawConfig)
   const cfg = normalizeConfig(Object.assign({}, rawConfig, readStoredConfig()))
-  const runtime = { cfg, base: baseConfig, configPath: defaultConfigPath() }
+  const runtime = { cfg, base: baseConfig, configPath: defaultConfigPath(), diagnostics: { tool: null } }
   const logger = createLogger()
   const store = createTimerStore({ filePath: defaultTimerPath(), logger })
   // 事件日志是旁路：写失败只 warn，从不让它影响定时与发送。
@@ -50,5 +50,5 @@ export function apply(ctx, config) {
   }
 
   registerRoute(ctx, cfg, store, events, runtime)
-  registerTool(ctx, cfg, store, events)
+  registerTool(ctx, cfg, store, events, runtime)
 }

@@ -140,3 +140,43 @@
 **结论：没有真机验证前不写进 `compatibility`。** 等 0.3.0 的 npm 包发布或桌面版可装，跑一遍
 卡片、发送、跨会话、设置页四个场景后再加。
 
+## dsh 0.3.0-rc.1 实测（2026-12-13，npm `next`）
+
+上游再次跳号：`0.2.3` 的 rc 直接跳过，`0.3.0-rc.1` 已于 2026-12-12 发布，npm 的 `next` 已指向它。
+
+**这次不是只看源码，是真装了一个隔离实例**：
+
+```powershell
+# 临时目录 + 临时 DSH_HOME，绝不碰真实 profile
+npm install @deepseek-ai/dsh@0.3.0-rc.1
+dsh plugin --profile web add "link:D:\DeepSeek Harness\prompt-scheduler"
+dsh --profile web --port 7395 --no-open
+```
+
+结果（`0.7.9`）：
+
+| 检查 | 结果 |
+|---|---|
+| Host 半边加载 | ✅ `/__dsh-prompt-scheduler/diagnostics` 返回 200 |
+| `/snapshot` | ✅ 返回峰谷快照 |
+| `send_timer` 工具注册 | ✅ `toolRegistered=true`（诊断字段新加，见下） |
+| 客户端时钟按钮 | ✅ 无头 Edge 渲染出的 DOM 里有 `psx-btn` |
+| 设置页小节 | ✅ DOM 里出现「定时发送」 |
+| 启动日志错误 | ✅ 无 |
+
+## 0.3.0 的破坏性变更里，与我们相关的
+
+| 变更 | 影响 | 结论 |
+|---|---|---|
+| **工具扩展接口改为 Native/PTC 注册表**，`register()` 前会 `assertToolDefinition()`，**要求 `output.schema` + `render`** | 旧的纯 schema 定义会被拒绝 | 我们的定义早已带 `output/render/execute`，实测通过；但**其他插件会炸** |
+| **Cordis 4.0.0-rc.12**：Loader/Include、YAML 解析、配置校验、统一服务访问错误、`ctx.emit` 聚合抛错 | `ctx.get` / `ctx.inject` 行为可能更严格 | 我们的 `ctx.get('slots')`、`ctx.inject(['tools'])`、`webServer.register`、`tools.register` 实测均正常 |
+| **前端插件加载标准化 + 按包样式隔离**，旧插槽 DOM 层级选择器需更新 | 我们按属性选择（`[data-composer-card]`、aria-label）而不是层级，不受影响 | ✅ |
+| 新增 `conversation.input.overlay` 锚点槽 | 可替代"读发送键矩形"的定位方式 | 待做（非必需） |
+| Node 最低 24.22.3 | 只影响 dsh 运行时，不影响插件包 | 无 |
+| `agent-loop`/声明式 `agents` 移除、Session 职责拆分 | Agent/投影类插件 | 不涉及 |
+
+## 状态
+
+- 源码 + 无头冒烟通过，**尚未做完整人工交互验证**（开卡片、点发送、设置页表单）。
+- 因此 `compatibility` **暂不写入 `0.3.0-rc.1`**；等真机点一遍或用户在隔离 profile 里验收后再加。
+- 新增诊断字段 `tool`（`registered` / `error`）：以后工具契约再变，打开「设置 → 定时发送」或调 `/diagnostics` 就能立刻看到注册失败原因，而不是工具悄悄消失。
