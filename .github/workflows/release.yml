@@ -141,9 +141,29 @@ jobs:
           token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=npm:registry.npmjs.org" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).value))")
           echo "$token" | cut -d. -f2 | base64 -d 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s);console.log(JSON.stringify({sub:c.sub,repository:c.repository,repository_id:c.repository_id,repository_owner:c.repository_owner,repository_owner_id:c.repository_owner_id,workflow:c.workflow,workflow_ref:c.workflow_ref,ref:c.ref,event_name:c.event_name},null,2))})"
 
+      # OIDC 交换是否成功取决于 npm 侧的 Trusted Publisher 记录（仓库重建后可能对不上）。
+      # 这里不让它把整个 Release 拖红：失败只告警，并给出本机发布的命令。
       - name: Publish
+        id: publish
         if: steps.published.outputs.already != 'true'
+        continue-on-error: true
         run: npm publish --access public
+
+      - name: Publish fallback notice
+        if: steps.publish.outcome == 'failure'
+        run: |
+          echo "::warning title=npm publish skipped::OIDC was rejected. Publish locally: npm publish --registry https://registry.npmjs.org"
+          {
+            echo "### npm publish did not run"
+            echo ""
+            echo "npm rejected the OIDC exchange (usually \`ENEEDAUTH\` after the repository was recreated)."
+            echo "The tag and the GitHub release are fine; only the npm step is missing."
+            echo ""
+            echo "On a machine that is logged in to npm:"
+            echo '```'
+            echo "npm publish --registry https://registry.npmjs.org"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # `npm publish` exiting 0 already means the registry accepted the version; the
       # public metadata just propagates on its own schedule (measured: ~4-5 minutes,
@@ -151,7 +171,7 @@ jobs:
       # So: wait up to 8 minutes for visibility, and if it is still not there, warn
       # instead of failing - the release itself already succeeded.
       - name: Wait until the registry serves the new version
-        if: steps.published.outputs.already != 'true'
+        if: steps.published.outputs.already != 'true' && steps.publish.outcome == 'success'
         run: |
           version=$(node -p "require('./package.json').version")
           url="https://registry.npmjs.org/dsh-prompt-scheduler/$version"

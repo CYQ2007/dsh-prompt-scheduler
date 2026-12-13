@@ -42,6 +42,12 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 
 > 从 `0.6.x` 或更早版本升级：Host 与浏览器半边**必须一起升级**（路由口径变过），最稳的做法是整体重装一次。
 
+## 环境要求
+
+- **dsh**：见下方「兼容性」，未验证过的版本不保证可用；
+- **页面必须开着**：发送动作发生在浏览器里，关掉页面或电脑休眠时定时不会触发；
+- 运行时不依赖 Node、不联网（除可选的峰谷数据源），也不需要任何账号或密钥。
+
 开发调试可以装本地目录：`dsh plugin --profile desktop add link:"<你的仓库目录>"`。
 换源、升级、卸载等细节见 [CONTRIBUTING.md](CONTRIBUTING.md#安装与升级细节)。
 
@@ -105,7 +111,12 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
     timeZone: Asia/Shanghai
 ```
 
-可选字段：`peakWindows`（UTC 峰时窗口）、`peakHolidays`（节假日）。
+可选字段（只通过文件改）：
+
+| 字段 | 格式 |
+|---|---|
+| `peakWindows` | `[{ start: 1, end: 4 }, { start: 6, end: 10 }]`，**UTC 小时**（0–24，闭开区间，`start < end`） |
+| `peakHolidays` | `["2026-10-01", "2026-10-02"]`，北京日历日 |
 配置优先级：**设置页写入的 `config.json` > `cordis.patch.yml` > 内置默认**。
 改坏了也不要紧：插件读不到就回退内置规则，不会因此启动失败。
 
