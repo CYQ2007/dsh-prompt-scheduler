@@ -37,11 +37,14 @@ Requires [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`d
 dsh-prompt-scheduler
 ```
 
-**Command line** (`desktop` is the desktop build's profile):
+**Command line** (`--profile` is required: dsh uses it to pick a runtime profile such as `web` or
+`desktop`; see `dsh plugin --help`):
 
 ```bash
 dsh plugin --profile desktop add dsh-prompt-scheduler
 ```
+
+Not needed when installing from the UI.
 
 Restart dsh afterwards; **Plugins** should list "Timed send" as **running**.
 
@@ -83,31 +86,35 @@ Sources, in order: this plugin's config → local `cost-meter` ledger (optional)
 
 ## Configuration
 
-Usually nothing to do: `timeZone` defaults to `Asia/Shanghai` and everything else has a built-in value.
+Usually nothing to do: **the time zone follows your system** (peak windows are still computed from
+DeepSeek's UTC rules and only displayed in your zone).
 
-**The time zone follows your system by default** (peak windows are still computed from DeepSeek's UTC
-rules and only displayed in your zone).
+**From dsh settings (recommended)**: Settings → **Timed send** offers a time-zone dropdown (first entry
+follows the system, then common zones) plus `peakHolidays`. Values are written to
+`$DSH_HOME/storages/prompt-scheduler/config.json`, apply immediately and never touch
+`cordis.patch.yml`. Precedence: `config.json` > `cordis.patch.yml` > built-in defaults.
 
-**From dsh settings**: Settings → **Timed send** offers a time-zone dropdown (first entry follows the
-system, then common zones) plus `peakHolidays`; values are written to
-`$DSH_HOME/storages/prompt-scheduler/config.json` and apply immediately (cordis.patch.yml is never
-touched). `peakWindows` still lives in the file.
+**Only `peakWindows` needs the file** (UTC hour ranges, `start < end`, 0–24):
 
-To change it, edit `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (`desktop` is the profile name):
+The file is `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, where `<profile>` is the dsh profile:
+`desktop` for the desktop app, `web` for `dsh web`; a set `DSH_HOME` wins over the default directory.
 
 | OS | Path (`$DSH_HOME` default) |
+
 |---|---|
 | Windows | `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` |
 | macOS / Linux | `~/.dsh/profiles/desktop/cordis.patch.yml` |
 
-> If `DSH_HOME` is set, both dsh and the plugin use it instead of the default.
-
-and append (two-space indentation), then restart dsh:
+and append (two-space indentation), then restart dsh. For example, override the peak windows:
 
 ```yaml
 - id: prompt-scheduler
   config:
-    timeZone: Asia/Shanghai
+    peakWindows:
+      - start: 1
+        end: 4
+      - start: 6
+        end: 10
 ```
 
 Optional fields: `peakWindows` (UTC windows) and `peakHolidays`.
@@ -156,6 +163,10 @@ npm run check           # syntax + client static checks
 npm run check:manifest  # manifest, locale, files whitelist
 npm test                # 7 + 22 + 148 host assertions + 9 client tests
 npm run pack:dry        # inspect what would be published
+
+# compatibility checks after an upstream bump (temp dir + temp DSH_HOME, never your profile)
+npm run compat:smoke -- --dsh <version>   # host routes + tool registration + headless render
+npm run e2e -- --dsh <version>            # real clicks: card, time, confirm, cancel
 ```
 
 If you installed from npm you have no source checkout and do not need these. The package has no
@@ -178,16 +189,12 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 
 ### Compatibility
 
-Supported from dsh `0.2.1-rc.5` onward (including 0.2.2-rc.*, 0.2.3-alpha.* and 0.3.0-*). We do not
-list individual builds - upstream moves too fast for a list to stay true. Whether a specific build works
-is answered by two automated runs:
+Supported from dsh `0.2.1-rc.5` onward (including 0.2.2-rc.*, 0.2.3-alpha.* and 0.3.0-*). We do not list
+individual builds - upstream moves too fast for a list to stay true; per-build results live in
+[`docs/UPSTREAM.md`](docs/UPSTREAM.md) and the changelog.
 
-```bash
-npm run compat:smoke -- --dsh <version>   # host routes + tool registration + headless render
-npm run e2e -- --dsh <version>            # real clicks: open card, pick time, confirm, cancel
-```
-
-Results are recorded in `docs/UPSTREAM.md` and the changelog.
+> The two verification commands live under Development below; they need a source checkout. Users who
+> installed from npm never need them.
 
 ## Contributing
 

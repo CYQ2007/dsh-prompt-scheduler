@@ -32,13 +32,13 @@ English: [README.en.md](README.en.md)
 dsh-prompt-scheduler
 ```
 
-**命令行**（`desktop` 换成你的 profile 名）：
+**命令行**（`--profile` 是必需的：dsh 用它区分 `web`、`desktop` 等运行配置，`dsh plugin --help` 可查；`desktop` 换成你的 profile 名）：
 
 ```bash
 dsh plugin --profile desktop add dsh-prompt-scheduler
 ```
 
-装完**重启 dsh**；插件列表里「定时按发送」应为**运行中**。
+用界面安装时不需要这条命令。装完**重启 dsh**；插件列表里「定时按发送」应为**运行中**。
 
 > 从 `0.6.x` 或更早版本升级：Host 与浏览器半边**必须一起升级**（路由口径变过），最稳的做法是整体重装一次。
 
@@ -86,29 +86,33 @@ DeepSeek API 有峰谷价差。想把"现在写好的东西"留到谷价时段�
 
 ## 配置
 
-**一般不需要改**：默认 `timeZone` 就是 `Asia/Shanghai`，其余都有内置值。
+**一般不需要改**：默认**跟随系统时区**（所有时间按你操作系统的时区显示；谷时判断仍按 DeepSeek 的 UTC 规则换算）。
 
-**默认跟随系统时区**：所有时间按你操作系统的时区显示（谷时判断仍按 DeepSeek 的 UTC 规则换算）。
+**在 dsh 设置里改（推荐）**：设置 → **定时发送** —— 时区是下拉选择（第一项「跟随系统」，另有常用时区），
+还可以改 `peakHolidays`。保存到 `$DSH_HOME/storages/prompt-scheduler/config.json`，**立即生效**，
+且**不会改动 `cordis.patch.yml`**。优先级：`config.json` > `cordis.patch.yml` > 内置默认。
 
-**在 dsh 设置里改**：设置 → **定时发送**，时区是下拉选择（第一项「跟随系统」，另有常用时区），
-还能改 `peakHolidays`；保存到 `$DSH_HOME/storages/prompt-scheduler/config.json`，立即生效，
-**不动 `cordis.patch.yml`**。复杂字段（`peakWindows`）仍通过下面的文件改。
+**只有 `peakWindows` 需要改文件**（UTC 小时区间，`start < end`，范围 0–24）：
 
-要改的话，配置文件在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（`desktop` 换成你的 profile 名）：
+配置文件在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`。`<profile>` 是 dsh 的运行配置名：
+桌面版通常是 `desktop`，`dsh web` 是 `web`；设置了的 `DSH_HOME` 优先于默认目录。
 
 | 系统 | 路径（`$DSH_HOME` 默认值） |
+
 |---|---|
 | Windows | `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` |
 | macOS / Linux | `~/.dsh/profiles/desktop/cordis.patch.yml` |
 
-> 如果你设过环境变量 `DSH_HOME`，插件与 dsh 都从那里找，不再用默认目录。
-
-用记事本 / VS Code 打开，在文件末尾加一段（注意缩进是两个空格），保存后**重启 dsh**：
+用任意编辑器打开，在末尾加一段（缩进两个空格），保存后**重启 dsh**。例如覆盖峰时窗口：
 
 ```yaml
 - id: prompt-scheduler
   config:
-    timeZone: Asia/Shanghai
+    peakWindows:
+      - start: 1
+        end: 4
+      - start: 6
+        end: 10
 ```
 
 可选字段（只通过文件改）：
@@ -207,6 +211,10 @@ scripts/              语法检查 / client 静态检查 / i18n 检查 / 包清�
 ```bash
 npm ci                             # 仅测试依赖
 npm run check && npm test          # 语法 / 清单 / 单测 / 客户端测试
+
+# 上游升级后的兼容性验证（临时目录 + 临时 DSH_HOME，不碰你的 profile）
+npm run compat:smoke -- --dsh <版本>   # Host 路由 + 工具注册 + 无头渲染（快）
+npm run e2e -- --dsh <版本>            # 真实点击：开卡片、选时间、设定、取消（慢）
 ```
 
 改代码、提交与发布约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
@@ -214,14 +222,9 @@ npm run check && npm test          # 语法 / 清单 / 单测 / 客户端测试
 ### 兼容版本
 
 支持 dsh `0.2.1-rc.5` 及之后的版本（含 0.2.2-rc.*、0.2.3-alpha.*、0.3.0-*）。**不逐个罗列**——
-上游迭代很快，列出来只会一边写一边过期。判断某个具体版本能不能用，以两条自动化结果为准：
+上游迭代很快，列出来只会一边写一边过期；每个版本的结论记录在 [`docs/UPSTREAM.md`](docs/UPSTREAM.md) 与 CHANGELOG。
 
-```bash
-npm run compat:smoke -- --dsh <版本>   # Host 路由 + 工具注册 + 无头渲染
-npm run e2e -- --dsh <版本>            # 真实点击：开卡片、选时间、设定、取消
-```
-
-每次验证的结论记录在 `docs/UPSTREAM.md` 与 CHANGELOG 里。
+> 验证用的两条命令在下面的「开发」里，需要仓库源码；从 npm 安装插件的用户不需要它们。
 
 ### 路线图
 
