@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-scheduler",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "description": "Arm a timer on the dsh send button: at the chosen time the plugin presses send for you, so the message that leaves the composer is whatever is in it then.",
   "keywords": [
     "dsh",
@@ -39,7 +39,8 @@
     "check:manifest": "node scripts/check-manifest.mjs",
     "test": "node test/time.test.mjs && node test/peak.test.mjs && node test/host-smoke.mjs && node scripts/run-client-tests.mjs",
     "pack:dry": "npm pack --dry-run",
-    "compat:smoke": "node scripts/compat-smoke.mjs"
+    "compat:smoke": "node scripts/compat-smoke.mjs",
+    "e2e": "node scripts/e2e.mjs"
   },
   "publishConfig": {
     "access": "public",
@@ -77,6 +78,7 @@
   },
   "devDependencies": {
     "jsdom": "^29.1.1",
+    "playwright-core": "^1.66.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

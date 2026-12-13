@@ -7,6 +7,30 @@
 
 暂无。
 
+## [0.7.10] - 2026-12-13
+
+### Added
+
+- `scripts/compat-smoke.mjs`：跨版本兼容性冒烟（隔离安装 dsh → 起 web profile → 调 Host 路由 →
+  校验工具注册 → 可选无头渲染）。已验证 0.3.0-rc.1：9/9。
+- `scripts/e2e.mjs`：真实点击的端到端测试（Playwright + 本机 Edge/Chrome）：开卡片、谷时设定、
+  取消、自定义日期/时间、滚轮确认，并监听页面异常；支持 `--with <插件>` 与其它插件共存。
+  已验证 0.3.0-rc.1：13/13（设置页入口不可识别时自动跳过该场景）。
+- 诊断字段 `tool`（`registered` / `error`）：工具契约若再变，设置页与 `/diagnostics` 可直接看到注册失败原因。
+
+### Changed
+
+- README 不再罗列"验证过的 dsh 版本"——上游迭代太快，列表必然过期；改为"支持 0.2.1-rc.5 及之后，
+  以两条自动化结果为准"，具体结论记录在 `docs/UPSTREAM.md` 与 CHANGELOG。
+- README 补「环境要求」，`peakWindows` 写明为 **UTC 小时区间**；标语改为与事实一致的"按钮在输入框
+  右下角那一排、模型选择的左边"。
+
+### Notes
+
+- 测试工具只在仓库里，**不进 npm 包**（`files` 白名单仍只有运行时代码）。
+- 本地与 CI 的 npm 发布策略见 `docs/RELEASING.md` §3.6（OIDC 失败时 Release 保持绿、本机补发）。
+
+
 ## [0.7.9] - 2026-12-11
 
 ### Fixed

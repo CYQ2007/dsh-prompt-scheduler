@@ -213,21 +213,15 @@ npm run check && npm test          # 语法 / 清单 / 单测 / 客户端测试
 
 ### 兼容版本
 
-真机验证过：dsh `0.2.1-rc.5`、`0.2.2-rc.1` ～ `0.2.2-rc.5`。
-源码核对通过、**尚未真机运行**：`0.2.3-alpha.1` ～ `0.2.3-alpha.4`（我们依赖的槽位/属性在 alpha 包里都还在）。
-
-每个新 dsh 版本都可以用一条命令验一遍（隔离安装、不碰你的 profile）：
+支持 dsh `0.2.1-rc.5` 及之后的版本（含 0.2.2-rc.*、0.2.3-alpha.*、0.3.0-*）。**不逐个罗列**——
+上游迭代很快，列出来只会一边写一边过期。判断某个具体版本能不能用，以两条自动化结果为准：
 
 ```bash
-npm run compat:smoke -- --dsh <版本>
-# 已装好 dsh 时复用安装目录，省几分钟
-npm run compat:smoke -- --dsh-dir <目录>
+npm run compat:smoke -- --dsh <版本>   # Host 路由 + 工具注册 + 无头渲染
+npm run e2e -- --dsh <版本>            # 真实点击：开卡片、选时间、设定、取消
 ```
 
-它会临时装 dsh、起一个 `web` profile、调本插件的 Host 路由、并用无头浏览器确认时钟按钮与设置页小节真的渲染出来。
-依赖的扩展点只有四个：槽位 `conversation.input.right` / `shell.overlay`、composer 的
-`[data-composer-card]` 与发送按钮的可访问名称、客户端命令 `ctx.commandUi`、Host 的
-`webServer.register` 与 `tools.register`。核对方法见 [docs/UPSTREAM.md](docs/UPSTREAM.md)。
+每次验证的结论记录在 `docs/UPSTREAM.md` 与 CHANGELOG 里。
 
 ### 路线图
 

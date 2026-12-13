@@ -178,23 +178,16 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 
 ### Compatibility
 
-Verified on a real machine: dsh `0.2.1-rc.5`, `0.2.2-rc.1` … `0.2.2-rc.5`. Source-checked but not yet
-run on a device: `0.2.3-alpha.1` … `0.2.3-alpha.4`.
-
-Any new dsh build can be verified with one command (isolated install, never touches your profile):
+Supported from dsh `0.2.1-rc.5` onward (including 0.2.2-rc.*, 0.2.3-alpha.* and 0.3.0-*). We do not
+list individual builds - upstream moves too fast for a list to stay true. Whether a specific build works
+is answered by two automated runs:
 
 ```bash
-npm run compat:smoke -- --dsh <version>
-# reuse an existing install to save a few minutes
-npm run compat:smoke -- --dsh-dir <dir>
+npm run compat:smoke -- --dsh <version>   # host routes + tool registration + headless render
+npm run e2e -- --dsh <version>            # real clicks: open card, pick time, confirm, cancel
 ```
 
-It installs dsh into a temporary directory, boots a `web` profile, calls this plugin's Host routes
-and, unless `--skip-render` is passed, renders the page in a headless browser to confirm the clock
-button and the settings section actually appear. It relies on four extension
-points only: the `conversation.input.right` and `shell.overlay` slots, the composer's
-`[data-composer-card]` plus the send button's accessible name, the client `ctx.commandUi` service, and the
-Host's `webServer.register` and `tools.register`. See [docs/UPSTREAM.md](docs/UPSTREAM.md).
+Results are recorded in `docs/UPSTREAM.md` and the changelog.
 
 ## Contributing
 

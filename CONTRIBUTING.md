@@ -66,6 +66,19 @@ npm run pack:dry
 | `test/peak.test.mjs` | 峰谷规则：窗口半开边界、跨午夜、周末/节假日、生效时刻、相位切换、账本读取与 mtime 缓存 |
 | `test/host-smoke.mjs` | Host 路由 + agent 工具：HTTP 契约、CSRF 头、错误码、单条限制与替换 |
 
+## 自动化验证（推荐先跑）
+
+两条命令都在**临时目录 + 临时 DSH_HOME** 里跑，绝不碰你自己的 profile：
+
+```bash
+npm run compat:smoke -- --dsh <版本>    # Host 路由 + 工具注册 + 无头渲染（快）
+npm run e2e -- --dsh <版本>             # 真实点击：开卡片、设定、取消、自定义日期/时间（慢）
+```
+
+- 已有安装可加 `--dsh-dir <目录>` 复用，省几分钟；
+- e2e 用本机 Edge/Chrome（Playwright，无需下载浏览器）；`--with <插件>` 可验证与其它插件共存；
+- 失败时加 `--keep` 保留临时目录，方便查日志。
+
 ## 把插件装进本机 dsh 验证
 
 ```bash
@@ -124,7 +137,7 @@ dsh plugin --profile <profile> add <本目录绝对路径>
 | 做了有取舍的决定 | 维护者内部决策记录（仓库外 notes）：新增 `D<n>`，写清决定、原因、代价、否决了什么 |
 | 改了分层 / 数据流 / 接口 | `docs/ARCHITECTURE.md` + `README.md` 的接口表 |
 | 发版 | `CHANGELOG.md` + `docs/RELEASING.md` 里踩到的新坑 + `git tag` |
-| 上游发了新 dsh | 跑 `npm run compat:smoke -- --dsh <版本>`，把结果写进 `docs/UPSTREAM.md` |
+| 上游发了新 dsh | 跑 `npm run compat:smoke -- --dsh <版本>` 与 `npm run e2e -- --dsh <版本>`，把结果写进 `docs/UPSTREAM.md` |
 
 写法要求：
 
