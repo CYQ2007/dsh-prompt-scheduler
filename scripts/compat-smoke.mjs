@@ -27,6 +27,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { npmCommand } from './lib/dsh-harness.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const REGISTRY = 'https://registry.npmjs.org'
@@ -109,9 +110,11 @@ function findBrowser() {
 async function installDsh(version, workDir) {
   log(`安装 @deepseek-ai/dsh@${version} 到临时目录（首次约 5 分钟，之后走 npm 缓存）`)
   fs.writeFileSync(path.join(workDir, 'package.json'), JSON.stringify({ name: 'compat-smoke', private: true }, null, 2))
-  run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', '--registry', REGISTRY, `@deepseek-ai/dsh@${version}`], {
+  const npm = npmCommand()
+  run(npm.command, [...npm.prefix, 'install', '--no-audit', '--no-fund', '--loglevel=error', '--registry', REGISTRY, `@deepseek-ai/dsh@${version}`], {
     cwd: workDir,
     env: { ...process.env, npm_config_registry: REGISTRY },
+    shell: npm.shell,
   })
 }
 

@@ -53,12 +53,29 @@ export function dshCommand(root) {
   return { command: fallback, prefix: [], shell: process.platform === 'win32' }
 }
 
+/**
+ * How to invoke npm from here.
+ *
+ * `spawnSync('npm', ...)` cannot work on Windows: the npm shim is `npm.cmd`,
+ * and libuv resolves only `.exe`, so the spawn fails with ENOENT before any
+ * install starts. Prefer the CLI script Node is already running from
+ * (npm_execpath), then fall back to a shell for the `.cmd` shim.
+ */
+export function npmCommand() {
+  const execPath = process.env.npm_execpath
+  if (execPath && fs.existsSync(execPath)) return { command: process.execPath, prefix: [execPath], shell: false }
+  if (process.platform === 'win32') return { command: 'npm.cmd', prefix: [], shell: true }
+  return { command: 'npm', prefix: [], shell: false }
+}
+
 export function installDsh(version, workDir) {
   log(`安装 @deepseek-ai/dsh@${version}（首次约 5 分钟，之后走 npm 缓存）`)
   fs.writeFileSync(path.join(workDir, 'package.json'), JSON.stringify({ name: 'dsh-harness', private: true }, null, 2))
-  run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', '--registry', REGISTRY, `@deepseek-ai/dsh@${version}`], {
+  const npm = npmCommand()
+  run(npm.command, [...npm.prefix, 'install', '--no-audit', '--no-fund', '--loglevel=error', '--registry', REGISTRY, `@deepseek-ai/dsh@${version}`], {
     cwd: workDir,
     env: { ...process.env, npm_config_registry: REGISTRY },
+    shell: npm.shell,
   })
 }
 

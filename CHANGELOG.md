@@ -5,7 +5,16 @@
 
 ## [Unreleased]
 
-暂无。
+### Added
+
+- `compatibility` 写入 `0.3.0-rc.1` 与 `0.3.0-rc.2`：两者都在隔离实例里跑完 `compat:smoke`
+  （9/9）与真实点击 `e2e`（13/13），详见 `docs/UPSTREAM.md`。
+
+### Fixed
+
+- 兼容性与端到端脚本在 Windows 上装 dsh 时直接报 `spawnSync npm ENOENT`：`npm` 在 Windows 是
+  `npm.cmd` 垫片，`spawnSync` 不会执行它。改为优先用当前 Node 的 `npm_execpath`（`node npm-cli.js`），
+  退回 `npm.cmd` + shell；逻辑收到 `scripts/lib/dsh-harness.mjs` 一处，`compat-smoke` 复用。
 
 ## [0.7.10] - 2026-12-13
 
