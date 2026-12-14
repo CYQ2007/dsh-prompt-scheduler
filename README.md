@@ -228,7 +228,18 @@ npm run e2e -- --dsh <版本>            # 真实点击：开卡片、选时间�
 
 ### 路线图
 
-- 发布到插件市场（等仓库公开后提交）。
+**已完成（2026-12）**
+
+- 仓库公开、MIT 许可、npm 发布 `0.7.10`，`dsh plugin install` 一条命令可装。
+- 已收录社区精选列表 `awesome-dsh-plugin`（PR #22816 已合并），dsh 插件市场可搜索安装。
+  > 索引是每日构建的：合并后要等当天夜间构建跑完（约 15:20）才进 npm 目录；如果市场里还搜不到，
+  > 先清一次 jsdelivr 缓存 `curl -s https://purge.jsdelivr.net/npm/dsh-plugin-catalog/index.json` 再刷新。
+
+**接下来（按优先级，都是小步）**
+
+- 市场展示素材：补一张 PNG 图标与详情页截图，现在详情页只有文字与 SVG 图标。
+- 下一个补丁版启用 npm provenance 签名（`0.7.10` 早于这条 CI 配置）。
+- 上游 `0.3.0` 正式版发布后，跑一遍 `compat:smoke` 与 `e2e` 复测并更新 `docs/UPSTREAM.md`。
 
 ## 许可证
 
@@ -242,5 +253,6 @@ MIT © 2026 CYQ2007，见 [LICENSE](LICENSE)。贡献方式见 [CONTRIBUTING.md]
 
 完整文档索引见 [docs/README.md](docs/README.md)。
 
-### 路线图
+## 相关文档
+
 > [架构](docs/ARCHITECTURE.md) · [上游跟进](docs/UPSTREAM.md) · [发布检查单](docs/RELEASING.md)

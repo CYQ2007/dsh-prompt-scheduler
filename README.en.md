@@ -196,6 +196,23 @@ individual builds - upstream moves too fast for a list to stay true; per-build r
 > The two verification commands live under Development below; they need a source checkout. Users who
 > installed from npm never need them.
 
+## Roadmap
+
+**Done (2026-12)**
+
+- Repository is public under MIT, `0.7.10` is on npm, and `dsh plugin install` pulls it in one step.
+- Listed in the community `awesome-dsh-plugin` collection (PR #22816 merged), so dsh's plugin market
+  can find and install it.
+  > The market index is rebuilt daily: a merge shows up after that day's nightly build (around 15:20
+  > Asia/Shanghai). If it is still missing, purge the CDN cache once
+  > (`curl -s https://purge.jsdelivr.net/npm/dsh-plugin-catalog/index.json`) and reload.
+
+**Next, in order**
+
+- Market presentation: a PNG icon and detail-page screenshots; today the page is text plus an SVG icon.
+- Ship npm provenance signing with the next patch release (`0.7.10` predates that CI setting).
+- After upstream `0.3.0` final lands, re-run `compat:smoke` and `e2e` and update `docs/UPSTREAM.md`.
+
 ## Contributing
 
 The full documentation index (with English summaries) lives in [docs/README.md](docs/README.md).
@@ -207,3 +224,7 @@ The full documentation index (with English summaries) lives in [docs/README.md](
 ## License
 
 MIT © 2026 CYQ2007. See [LICENSE](LICENSE). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Related docs
+
+> [Architecture](docs/ARCHITECTURE.md) · [Upstream tracking](docs/UPSTREAM.md) · [Release checklist](docs/RELEASING.md)

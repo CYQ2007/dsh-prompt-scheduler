@@ -206,6 +206,24 @@ npm run pack:dry
 社区市场通常通过 PR 往 `awesome-dsh-plugin` 目录里加一条记录（name / 描述 zh+en / 仓库地址 /
 分类）。流程以该仓库的 CONTRIBUTING 为准；收录后用户就能在 dsh 的插件市场里搜到并一键安装。
 
+**合并不等于立刻可见。** 实测（2026-12-14）：PR 合并后列表页当天就有，但 dsh 市场读的是
+`dsh-plugin-catalog` 这个 npm 包，它只在**每天夜间构建**（约 15:20 北京时间）结束时发布，
+push/merge 都不触发。所以「合并了但市场搜不到」是正常的，先等一次夜间构建。
+
+夜间构建完成后，若市场仍搜不到，通常是 jsdelivr 对「不带版本号」的地址缓存了旧的
+`latest`（响应头 `x-jsd-version` 落后、`age` 很大、`s-maxage=43200` 即 12 小时）。手动清一次：
+
+```bash
+curl -s https://purge.jsdelivr.net/npm/dsh-plugin-catalog/index.json
+# 返回 {"status":"finished", ...} 即为清理成功；再刷新市场页面即可
+```
+
+确认新目录里有没有自己那条（不需要下载整个文件）：
+
+```bash
+curl -s https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json | grep -c dsh-<你的包名>
+```
+
 ## 6. 回滚
 
 - GitHub Release 出问题：删除该 Release 与标签即可，`main` 不会被影响。
