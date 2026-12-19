@@ -1,17 +1,20 @@
 # 架构（ARCHITECTURE）
 
 > **English summary.** Layering and data flow: the Host computes peak/off-peak facts and stores one
-> deadline; the browser half owns the composer and presses send, because only the page can do a real
-> UI action. The four extension points used are `conversation.input.right`, `shell.overlay`, the
-> composer's `[data-composer-card]` + send button labels, and the client `commandUi` service.
+> deadline per session. The browser half owns the per-session composer input machines and submits
+> through the target session's own composer (DOM click for the open session; `conversation.input.for`
+> for any other retained session), so several sessions can send at the same instant without switching
+> views. Extension points: `conversation.input.right`, `shell.overlay`, the composer's
+> `[data-composer-card]`/send labels, the client `sessions` + `conversation` services, and `commandUi`.
 
 这份文档解释插件为什么这样写、数据怎么流、改动时该动哪一层。用户文档见 [README.md](../README.md)。
 
 ## 一句话
 
-**定时的对象是「按下发送」这个动作。** 插件只登记一个截止时间；到点由浏览器端在 composer 上发起一次
-发送（点击发送按钮 / 退化合成 Enter），因此发出去的是那一刻输入框里的内容。插件从不保存、不预览、
-不清空、不替换用户的提示词。
+**定时的对象是「按下发送」这个动作。** 插件只登记一个截止时间；到点由浏览器端通过目标会话自己的
+composer 输入机提交（当前会话先点真实发送按钮 / 合成 Enter；任何会话都可退回
+`conversation.input.for(...).submit`），因此发出去的是那一刻该会话输入框里的内容。插件从不保存、
+不预览、不替换用户的提示词；成功后清草稿是 DSH 输入机本来的提交行为。
 
 ## 分层
 
@@ -22,13 +25,17 @@
 │   ├─ 未设定：谷时 / 自定义 + 「设定」                                 │
 │   └─ 已设定：将于 HH:MM 自动按发送 + 「改时间 / 取消定时」              │
 │ 计时引擎：轮询 /timer（无定时 60s / 有定时或跨会话定时 15s）+ 本地 setTimeout│
-│ 跨会话：/timer 返回 otherTimers → 到点切过去用真实按钮发送 → 切回（或记事件）│
+│ 多会话：/timer 返回全部 otherTimers → 每个到点会话各自提交，互不串话、不切视图 │
+│   ├─ 当前会话：点真实发送按钮 → 失败改走该会话的输入机 → 最后才记失败      │
+│   ├─ 别的会话：sessions.retain(id) → conversation.input.for(ctx).submit() │
+│   │   （发的是目标会话当时持久化的草稿；成功后清掉它的持久化草稿）         │
+│   └─ 旧版无输入机接口时才退回：静默 prompt → 切过去点按钮再切回           │
 │   ├─ 到点精度靠 setTimeout；轮询只负责对账，且并发请求单飞合并           │
 │   ├─ pressSend：按 aria-label 找发送按钮并 click；找不到再用编辑框发 Enter│
 │   ├─ 输入框为空 → 取消定时，不发                                       │
 │   ├─ 过期超过 5 分钟 → 取消定时，不补发                                │
 │   ├─ 用户手动发送（composer phase='sending'）→ 立刻取消定时            │
-│   └─ 多标签页：localStorage 抢占标记，先到者按一次发送                  │
+│   └─ 多标签页：localStorage 抢占标记（带标签页 owner），同页重试仍归自己；先到者提交 │
 │ 数据来源：只调本插件 Host 路由（fetch 同源 + 自定义 CSRF 头）          │
 └───────────────────────────────┬─────────────────────────────────────┘
                                 │ POST /__dsh-prompt-scheduler/{snapshot,timer,timer/set,timer/clear,timer/report,events}
@@ -79,11 +86,16 @@ trailing
 - 到点发送的是当时的 composer 内容，所以用户在到点前改文字是**期望行为**，不是"内容和定时不一致"；
 - 不存在"已定时的消息"、"替换消息"、"错过补发一条旧内容"这些概念。
 
-### 2. 为什么必须由浏览器端执行
+### 2. 为什么仍由浏览器端执行，以及怎样做到多会话
 
-composer 是页面里的编辑器，按下发送是页面内的交互；Host 没有"按发送"的 API（`sessionController.prompt`
-是直接投递消息，不是执行 UI 动作，而且那样就回到"定时消息"的老路）。所以：Host 提供确定性与峰谷计算，
-浏览器提供**动作执行**。
+Host 的 `sessionController.prompt` 能向任意会话直接投递文本，但它绕过 composer 的输入机：不会按
+目标会话草稿当时的真实状态排队、序列化引用芯片、处理斜杠命令或在成功后清草稿。那会回到
+"定时消息"的老路。所以仍由浏览器端执行，但不再依赖 DOM 的发送按钮：DSH 的
+`conversation.input.for(binding.ctx)` 给每个已 retain 的会话返回**它自己的输入机**，`submit('queue','click')`
+与按发送键走同一条提交机。它在未挂载视图的会话上也能工作，提交成功后 DSH 自己清空内存草稿；
+视图没挂载时没有持久化回调，所以插件额外把该会话在 `localStorage['dsh.conversation.' + sessionId]`
+里的 `draft` 清空（只清 draft，保留 view 等其它偏好）。因此 Host 提供确定性与峰谷计算，浏览器提供
+**动作执行**。
 
 代价：**页面必须开着**；页面关闭期间不会按下发送，也不会补发（过期超过 5 分钟直接取消）。
 
@@ -95,15 +107,26 @@ composer 是页面里的编辑器，按下发送是页面内的交互；Host 没
 
 ### 4. 按发送的实现与兜底
 
-- 优先找带"发送 / send / submit / 提交"的可访问名称的按钮（排除本插件自己的控件），取最靠近视口右下角的
-  一个点击；
-- 找不到按钮时，退化到"最靠下的 contenteditable 上派发一次 Enter"；
-- 两者都失败 → 不解锁本次触发，5 秒后的轮询会重试（不会凭空"成功"）。
+- **当前会话**：先找带"发送 / send / submit / 提交"的可访问名称的按钮（排除本插件自己的控件），取最靠近
+  视口右下角的一个点击；找不到按钮时退化到"最靠下的 contenteditable 上派发一次 Enter"；
+- 若当前视图里两者都没命中（例如面板切走、输入区未挂载），改走该会话自己的输入机
+  `conversation.input.for(binding.ctx).submit('queue','click')`，仍不操作 Host 的消息文本；
+- **别的会话**：直接走目标会话的输入机；用 `sessions.retain(id, {source:'draft', connection:false})`
+  临时 retain（`await ref.ready`）→ `input.state.getSnapshot()` 读目标会话此刻的草稿快照 →
+  `submit('queue','click')` → 观察 `phase` 从非 `plain` 回到 `plain`：草稿清空或变成纯后缀增量即成功，
+  草稿原样保留即失败（记 `press-failed`，不清草稿、不清 deadline，5 秒后重试）；随后释放 retain；
+- 成功时清掉目标会话持久化草稿，并调用 `/timer/clear` 清 deadline；空草稿到点记 `skipped-empty` 并清
+  deadline；过期超 5 分钟记 `skipped-overdue` 并清 deadline；
+- 只有旧版 dsh 没有 `conversation.input.for` / `sessions.retain` 等接口时，才退回旧的
+  `trySilentSend` → 切视图点真实按钮 → 切回；
+- 所有失败都不会凭空记成功；当前会话旧点击路径失败时仍由 5 秒轮询重试。
 
 ### 5. 多标签页与重复发送
 
-同一 workspace 打开两个标签页时，两边都会看到同一 deadline。按发送前用 localStorage 抢占标记
-（key 含 sessionId 与 fireAtMs），先到者写标记并发送；后到者发现标记已存在则直接清掉自己的定时。
+同一 workspace 打开两个标签页时，两边都会看到同一 deadline。**当前会话和别的会话到点都先抢占**
+localStorage 标记（key 含 sessionId 与 fireAtMs）；标记值是标签页 owner id + 时间戳，先到者写标记并
+提交。后到者看到别人的标记就记 `claimed-elsewhere` 并清掉自己这边的 deadline；同一标签页在
+`press-failed` 后的重试仍认作自己，不会被误判成"别的标签页已发"。
 
 ### 6. 峰谷判定只有一处
 

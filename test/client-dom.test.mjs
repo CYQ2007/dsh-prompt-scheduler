@@ -43,7 +43,7 @@ const COMPOSER_HTML = `<!doctype html><html><head></head><body>
 </body></html>`
 
 /** 起一个独立的 jsdom + client.js 实例（模块状态是每次加载独立的）。 */
-function boot(handlers) {
+function boot(handlers, services = null) {
   // 不开 pretendToBeVisual：它会起一个永不停止的 rAF 循环，测试进程退不出去。
   const dom = new JSDOM(COMPOSER_HTML, {
     url: 'http://127.0.0.1:4321/',
@@ -126,7 +126,7 @@ function boot(handlers) {
 
   const registered = new Map()
   const ctx = {
-    get: (name) => (name === 'slots' ? slots : undefined),
+    get: (name) => (name === 'slots' ? slots : services ? services[name] : undefined),
     effect(fn) {
       fn()
       return { dispose() {} }
@@ -218,6 +218,60 @@ async function tick(ms) {
 
 function reports(calls) {
   return calls.filter((call) => call.path === '/timer/report').map((call) => call.body.outcome)
+}
+
+/** 一个按会话的最小 DSH 输入机桩：submit 后先进入 sending，再按配置成功（清空草稿）或失败（保留草稿）。 */
+function makeComposerInput(initialDraft, { fail = false, delay = 15 } = {}) {
+  let notice = null
+  let state = { draft: initialDraft, attachmentIds: [], draftRev: 1, phase: 'plain', occurrences: [], queue: [] }
+  const listeners = new Set()
+  const emit = () => { for (const fn of [...listeners]) fn() }
+  const input = {
+    submitted: [],
+    state: {
+      getSnapshot: () => state,
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    },
+    notices: { getSnapshot: () => notice },
+    submit(mode, source) {
+      input.submitted.push([mode, source])
+      state = { ...state, phase: 'sending' }
+      emit()
+      setTimeout(() => {
+        if (fail) {
+          notice = { level: 'error', text: 'host refused the prompt' }
+          state = { ...state, phase: 'plain' }
+        } else {
+          state = { ...state, phase: 'plain', draft: '', draftRev: state.draftRev + 1 }
+        }
+        emit()
+      }, delay)
+    },
+  }
+  return input
+}
+
+/** DSH 客户端会话/输入机服务的最小桩：每个 sessionId 有自己的输入机与 binding；release 计数可断言。 */
+function makeComposerServices(draftsBySession, optionsBySession = {}) {
+  const inputs = {}
+  for (const [id, draft] of Object.entries(draftsBySession)) inputs[id] = makeComposerInput(draft, optionsBySession[id] ?? {})
+  const released = []
+  const retained = []
+  return {
+    inputs,
+    released,
+    retained,
+    services: {
+      sessions: {
+        retain(id) {
+          retained.push(id)
+          return { ready: Promise.resolve(), release: () => released.push(id) }
+        },
+        binding: (id) => ({ ctx: { sid: id }, session: { getSnapshot: () => ({ blank: false, running: false }) } }),
+      },
+      conversation: { input: { for: (ctx) => inputs[ctx.sid] } },
+    },
+  }
 }
 
 test('两个槽位的组件都能渲染（含"已定时"视图，曾经在这里崩过）', async (t) => {
@@ -351,7 +405,7 @@ test('整卡可拖拽，松手/失焦后停止跟随', async (t) => {
   assert.equal(pop.style.transform, afterBlur, '失焦后不应继续跟随')
 })
 
-test('别的会话还有定时时，卡片明确提示不会被执行', async (t) => {
+test('别的会话还有定时时，卡片明确提示也会代为发送', async (t) => {
   t.after(closeAll)
   const future = Date.now() + 30 * 60 * 1000
   const { window, registered, calls } = boot(
@@ -366,6 +420,7 @@ test('别的会话还有定时时，卡片明确提示不会被执行', async (t
   const warning = window.document.querySelector('.psx-other')
   assert.ok(warning, '应显示"其他会话还有定时"的提示')
   assert.match(warning.textContent, /其他会话|Other sessions/)
+  assert.match(warning.textContent, /也会|sent too/, '提示应说明这些会话的定时也会被执行，而不是旧的"只有当前会话会执行"')
 })
 
 test('别的会话的定时到点：拿不到会话切换能力时记 skipped-inactive（不静默消失）', async (t) => {
@@ -475,4 +530,113 @@ test('过期超过 5 分钟：不补发，回报 skipped-overdue', async (t) => 
 
   assert.equal(presses, 0, '过期定时不应补发')
   assert.deepEqual(reports(calls), ['skipped-overdue'])
+})
+
+test('跨会话定时到点：走目标会话自己的输入机提交，不清当前输入框，并清掉目标持久化草稿', async (t) => {
+  t.after(closeAll)
+  const due = Date.now() - 300
+  const target = 'sess-elsewhere'
+  const timer = {
+    sessionId: target,
+    fireAtMs: due,
+    fireAtLocal: { date: '2026-12-19', time: '13:00' },
+    phase: 'offpeak',
+    createdAtMs: due - 60000,
+    overdueMs: 300,
+  }
+  const seedDraft = { text: '别的会话里早就写好的草稿', references: [] }
+  const harness = makeComposerServices({ [target]: seedDraft.text })
+  const { window, registered, calls } = boot(baseHandlers(null, [timer]), harness.services)
+  window.localStorage.setItem(
+    `dsh.conversation.${target}`,
+    JSON.stringify({ draft: seedDraft, view: 'chat', viewRequest: null }),
+  )
+  const currentButton = window.document.querySelector('button[aria-label="Send"]')
+  let currentClicks = 0
+  currentButton.addEventListener('click', () => { currentClicks += 1 })
+
+  await mountBoth(window, registered, { sessionId: 'sess-current', useInput: inputProps('当前会话的草稿不能被碰') })
+  await tick(500)
+
+  assert.deepEqual(harness.inputs[target].submitted, [['queue', 'click']], '应由目标会话的输入机按发送（queue/click）')
+  assert.equal(currentClicks, 0, '不应点当前会话的发送按钮')
+  const sent = calls.find((call) => call.path === '/timer/report' && call.body.outcome === 'sent')
+  assert.ok(sent, '应回报 sent，实际：' + JSON.stringify(reports(calls)))
+  assert.equal(sent.body.sessionId, target)
+  assert.equal(sent.body.method, 'composer-input')
+  assert.ok(calls.some((call) => call.path === '/timer/clear' && call.body.sessionId === target && call.body.reason === 'fired-input'), '应清掉目标会话的 deadline')
+  const stored = JSON.parse(window.localStorage.getItem(`dsh.conversation.${target}`))
+  assert.deepEqual(stored.draft, { text: '', references: [] }, '目标会话的持久化草稿必须清空，否则下次打开会复活')
+  assert.equal(stored.view, 'chat', '清草稿不应破坏该会话的其它显示偏好')
+  assert.deepEqual(harness.released, [target], '提交后应释放临时 retain')
+  assert.deepEqual(harness.retained, [target])
+})
+
+test('两个别的会话同一时刻到点：各自提交一次，互不串话，不切换当前会话', async (t) => {
+  t.after(closeAll)
+  const due = Date.now() - 200
+  const mk = (id, text) => ({ sessionId: id, fireAtMs: due, fireAtLocal: { date: '2026-12-19', time: '13:00' }, phase: 'offpeak', createdAtMs: due - 60000, overdueMs: 200, text })
+  const a = mk('sess-a', '草稿甲'); const b = mk('sess-b', '草稿乙')
+  const harness = makeComposerServices({ 'sess-a': '草稿甲', 'sess-b': '草稿乙' })
+  const { window, registered, calls } = boot(baseHandlers(null, [a, b]), harness.services)
+  for (const id of ['sess-a', 'sess-b']) {
+    window.localStorage.setItem(`dsh.conversation.${id}`, JSON.stringify({ draft: { text: id === 'sess-a' ? '草稿甲' : '草稿乙', references: [] }, view: null, viewRequest: null }))
+  }
+  await mountBoth(window, registered, { sessionId: 'sess-current', useInput: inputProps('当前会话仍在写') })
+  await tick(600)
+
+  assert.deepEqual(harness.inputs['sess-a'].submitted, [['queue', 'click']])
+  assert.deepEqual(harness.inputs['sess-b'].submitted, [['queue', 'click']])
+  const sent = calls.filter((call) => call.path === '/timer/report' && call.body.outcome === 'sent')
+  assert.deepEqual(sent.map((call) => call.body.sessionId).sort(), ['sess-a', 'sess-b'], '两个会话都应回报 sent 且各一次')
+  for (const id of ['sess-a', 'sess-b']) {
+    const stored = JSON.parse(window.localStorage.getItem(`dsh.conversation.${id}`))
+    assert.equal(stored.draft.text, '', `${id} 的草稿已清`)
+    assert.ok(calls.some((call) => call.path === '/timer/clear' && call.body.sessionId === id), `${id} 的 deadline 已清`)
+  }
+  assert.deepEqual(harness.released.sort(), ['sess-a', 'sess-b'], '两个临时 retain 都应释放')
+  assert.equal(window.document.querySelector('.psx-btn').isConnected, true, '当前会话按钮仍在，不切视图')
+})
+
+test('当前会话的发送键点不到时，回退到同一个输入机提交，不误报 press-failed', async (t) => {
+  t.after(closeAll)
+  const fireAtMs = Date.now() + 120
+  const timer = { fireAtMs, fireAtLocal: { date: '2026-12-19', time: '13:00' }, phase: 'offpeak', createdAtMs: Date.now(), overdueMs: -120 }
+  const harness = makeComposerServices({ 'sess-active': '到点的活动会话草稿' })
+  const { window, registered, calls } = boot(baseHandlers(timer), harness.services)
+  // 模拟输入区未挂载/面板切走：DOM 里找不到可点的发送键，也没有 contenteditable。
+  window.document.querySelector('[data-composer-card] button').remove()
+  window.document.querySelector('[data-composer-card] [contenteditable]').remove()
+  window.localStorage.setItem('dsh.conversation.sess-active', JSON.stringify({ draft: { text: '到点的活动会话草稿', references: [] }, view: null, viewRequest: null }))
+
+  await mount(window, registered.get('conversation.input.right'), { sessionId: 'sess-active', useInput: inputProps('到点的活动会话草稿') })
+  await tick(500)
+
+  assert.deepEqual(harness.inputs['sess-active'].submitted, [['queue', 'click']], '发送键缺失时应走输入机')
+  const outcomes = reports(calls)
+  assert.deepEqual(outcomes, ['sent'], '不应先把这次发送误报为 press-failed：' + JSON.stringify(outcomes))
+  const sent = calls.find((call) => call.path === '/timer/report' && call.body.outcome === 'sent')
+  assert.equal(sent.body.method, 'composer-input')
+  assert.ok(calls.some((call) => call.path === '/timer/clear' && call.body.sessionId === 'sess-active'), '成功提交后应清 deadline')
+})
+
+test('目标输入机提交失败：回报 press-failed，保留草稿与 deadline，不假装发送成功', async (t) => {
+  t.after(closeAll)
+  const due = Date.now() - 200
+  const timer = { sessionId: 'sess-refused', fireAtMs: due, fireAtLocal: { date: '2026-12-19', time: '13:00' }, phase: 'offpeak', createdAtMs: due - 60000, overdueMs: 200 }
+  const draft = { text: 'Host 会拒绝的草稿', references: [] }
+  const harness = makeComposerServices({ 'sess-refused': draft.text }, { 'sess-refused': { fail: true } })
+  const { window, registered, calls } = boot(baseHandlers(null, [timer]), harness.services)
+  window.localStorage.setItem('dsh.conversation.sess-refused', JSON.stringify({ draft, view: null, viewRequest: null }))
+  await mountBoth(window, registered, { sessionId: 'sess-current', useInput: inputProps('当前草稿') })
+  await tick(500)
+
+  const pressFailed = calls.find((call) => call.path === '/timer/report' && call.body.outcome === 'press-failed')
+  assert.ok(pressFailed, '失败应回报 press-failed，实际：' + JSON.stringify(reports(calls)))
+  assert.equal(pressFailed.body.sessionId, 'sess-refused')
+  assert.equal(calls.some((call) => call.path === '/timer/report' && call.body.outcome === 'sent'), false)
+  const stored = JSON.parse(window.localStorage.getItem('dsh.conversation.sess-refused'))
+  assert.equal(stored.draft.text, draft.text, '失败时不能清掉用户草稿')
+  assert.equal(calls.some((call) => call.path === '/timer/clear'), false, '失败时不应清 deadline（5 分钟宽限内可重试）')
+  assert.deepEqual(harness.released, ['sess-refused'])
 })

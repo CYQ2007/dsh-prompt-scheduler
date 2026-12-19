@@ -2,8 +2,9 @@
 //
 // What is scheduled here is the SEND ACTION, not a message: at the chosen time
 // this plugin presses send for you, so the message that leaves the composer is
-// whatever is in it at that moment. Nothing about the text is stored, and the
-// composer is never cleared or replaced by this plugin.
+// whatever is in it at that moment. Nothing about the text is stored by this
+// plugin; setting or cancelling a timer never touches the composer. Only a
+// successful send clears the draft, exactly as DSH's own send action does.
 //
 // Two seats:
 //   conversation.input.right  the small clock button beside the send action
@@ -80,7 +81,7 @@ window.__ModuleLoader__.load({
         day: ' 天',
         gapLeft: '（',
         gapRight: '后）',
-        othersPending: '其他会话还有 {n} 个定时（最近 {time}）——只有当前会话的定时会被执行。',
+        othersPending: '其他会话还有 {n} 个定时（最近 {time}）——到点也会替你发送。',
         settingsTitle: '定时发送',
         settingsVersion: '版本',
         settingsConfig: '配置文件',
@@ -153,7 +154,7 @@ window.__ModuleLoader__.load({
         day: ' d',
         gapLeft: ' (',
         gapRight: ')',
-        othersPending: 'Other sessions still hold {n} timer(s) (next {time}); only the open session can be sent.',
+        othersPending: 'Other sessions still hold {n} timer(s) (next {time}); they will be sent too.',
         settingsTitle: 'Timed send',
         settingsVersion: 'Version',
         settingsConfig: 'Config file',
@@ -596,20 +597,32 @@ window.__ModuleLoader__.load({
       if (document.hidden) { schedulePoll(); return }
       syncTimer().then(function () { schedulePoll() }, function () { schedulePoll() })
     }
-    // One press per deadline across tabs: the first tab to reach the time claims
-    // a localStorage marker; the others see it and drop their timer instead of
-    // pressing send again.
+    // 多标签页抢占：同一 deadline 只有第一个标签页真的提交；其他标签页见到标记就只记一条
+    // claimed-elsewhere 并清掉 deadline。标记里带本标签页自己的 id，这样同一标签页在
+    // press-failed 后重试仍然算自己人（旧实现把重试误判成"别的标签页已发"）。
+    var fireTabId = null
+    function ownFireTabId() {
+      if (fireTabId) return fireTabId
+      try {
+        var stored = window.sessionStorage.getItem('psx:fire-tab')
+        if (stored) { fireTabId = stored; return fireTabId }
+      } catch (e) { /* storage unavailable */ }
+      fireTabId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+      try { window.sessionStorage.setItem('psx:fire-tab', fireTabId) } catch (e) { /* ignore */ }
+      return fireTabId
+    }
     function claimFire(sessionId, fireAtMs) {
       try {
         var prefix = 'psx:fire:' + sessionId + ':'
         var key = prefix + fireAtMs
         var storage = window.localStorage
-        if (storage.getItem(key)) return false
+        var existing = storage.getItem(key)
+        if (existing) return existing.split('|')[0] === ownFireTabId()
         for (var i = storage.length - 1; i >= 0; i -= 1) {
-          var existing = storage.key(i)
-          if (existing && existing.indexOf(prefix) === 0) storage.removeItem(existing)
+          var existingKey = storage.key(i)
+          if (existingKey && existingKey.indexOf(prefix) === 0) storage.removeItem(existingKey)
         }
-        storage.setItem(key, String(Date.now()))
+        storage.setItem(key, ownFireTabId() + '|' + String(Date.now()))
         return true
       } catch (e) {
         return true
@@ -700,8 +713,27 @@ window.__ModuleLoader__.load({
       }
       var method = pressSend()
       if (!method) {
-        reportFire(sessionId, timer, 'press-failed', '', 'send button and Enter fallback both missed')
-        holdFiring(false)
+        // 当前视图没有可点的发送键（例如面板切走/输入区未挂载）或点击/Enter 都没命中：
+        // 只要 DSH 的按会话输入机可用，就改走它提交同一会话的草稿——仍然是"按发送"，
+        // 不依赖 DOM，也不会留下一条被误报为失败的定时。
+        var legacyPressFailed = function (reason) {
+          reportFire(sessionId, timer, 'press-failed', '', reason || 'send button and Enter fallback both missed')
+          holdFiring(false)
+        }
+        var activeTarget = { sessionId: sessionId, fireAtMs: timer.fireAtMs }
+        var started = tryComposerSubmit(activeTarget, function (reason) {
+          legacyPressFailed('send button and Enter fallback both missed; composer input unavailable: ' + reason)
+        }, function (outcome) {
+          holdFiring(false)
+          if (outcome === 'sent' || outcome === 'skipped-empty' || outcome === 'skipped-overdue') {
+            if (store.state.timer && store.state.timer.fireAtMs === timer.fireAtMs) {
+              patch({ timer: null, open: false, rev: store.state.rev + 1 })
+              armEngine()
+            }
+          }
+        })
+        if (started) return
+        legacyPressFailed()
         return
       }
       reportFire(sessionId, timer, 'sent', method, '')
@@ -720,12 +752,212 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** DSH 按会话持久化的 composer 草稿键（与 ui-conversation 的 readConversationDraft 同源）。 */
+    var CONVERSATION_DRAFT_PREFIX = 'dsh.conversation.'
+    /**
+     * 清掉某个会话在浏览器里的持久化草稿。
+     *
+     * 自己用输入机 submit 一个未挂载的会话时，DSH 的提交机会把内存里的草稿清空，但只有已挂载的
+     * ConversationView 才绑定了持久化回调；目标会话没挂载时，localStorage 里仍留着旧文本。
+     * 下次打开就会“复活”。这里只清 draft，保留 view / viewRequest 等会话内其它偏好；
+     * 本函数不转发草稿文本（提交由 DSH 输入机完成）。
+     */
+    function clearPersistedDraft(sessionId) {
+      try {
+        var key = CONVERSATION_DRAFT_PREFIX + sessionId
+        var raw = window.localStorage.getItem(key)
+        if (!raw) return false
+        var parsed = JSON.parse(raw)
+        if (!parsed || typeof parsed !== 'object') return false
+        parsed.draft = { text: '', references: [] }
+        window.localStorage.setItem(key, JSON.stringify(parsed))
+        return true
+      } catch (e) {
+        return false
+      }
+    }
+
+    /**
+     * 给别的会话到点按发送：走 DSH 自己按会话的输入机（conversation.input.for(binding.ctx).submit）。
+     *
+     * 这条路径和用户在目标会话里按发送键走的是同一个提交机：排队/steer 政策、斜杠命令、
+     * 引用序列化、成功后清草稿都由 DSH 自己完成。区别只是不经 DOM、不切视图，因此多个会话
+     * 可以在同一时刻各自提交自己的草稿。它不保存消息快照：文本来自目标会话当时已持久化的草稿
+     * （与打开它时 DSH 自己会恢复的内容一致）。
+     *
+     * @returns true 表示已接管（成功/失败都会自己上报）；false 表示当前 DSH 没有这套接口，
+     *          调用方应退回旧的静默 / 切视图路径。
+     */
+    function tryComposerSubmit(item, onFallback, onDone) {
+      if (!item || !item.sessionId) return false
+      var sessions = null
+      var conversation = null
+      try {
+        sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : null
+        conversation = pluginCtx && pluginCtx.get ? pluginCtx.get('conversation') : null
+      } catch (e) {
+        return false
+      }
+      if (
+        !sessions || typeof sessions.retain !== 'function' || typeof sessions.binding !== 'function' ||
+        !conversation || !conversation.input || typeof conversation.input.for !== 'function'
+      ) {
+        capability.lastSilentReason = 'conversation.input facade unavailable'
+        return false
+      }
+
+      var ref = null
+      try {
+        ref = sessions.retain(item.sessionId, { source: 'draft', connection: false })
+      } catch (e) {
+        capability.lastSilentReason = 'sessions.retain threw: ' + ((e && e.message) || e)
+        return false
+      }
+      var settled = false
+      var unsubscribe = null
+      var timeout = null
+      function release() {
+        try {
+          if (ref && typeof ref.release === 'function') ref.release()
+          else if (ref && typeof ref.releaseReference === 'function') ref.releaseReference()
+        } catch (e) { /* best effort */ }
+        ref = null
+      }
+      function cleanup() {
+        if (timeout !== null) { clearTimeout(timeout); timeout = null }
+        if (unsubscribe) { try { unsubscribe() } catch (e) { /* ignore */ } unsubscribe = null }
+      }
+      function clearDeadline(outcome) {
+        if (outcome !== 'sent' && outcome !== 'skipped-empty' && outcome !== 'skipped-overdue') return
+        try {
+          var reason = outcome === 'sent' ? 'fired-input' : outcome
+          var done = function () { try { syncTimer() } catch (e) { /* next poll */ } }
+          var pending = requestTimerClear(item.sessionId, reason)
+          if (pending && typeof pending.then === 'function') pending.then(done, done)
+          else done()
+        } catch (e) { /* next poll retries the clear */ }
+      }
+      function finish(outcome, method, detail) {
+        if (settled) return
+        settled = true
+        cleanup()
+        reportFire(item.sessionId, item, outcome, method, detail)
+        if (outcome === 'sent') {
+          clearPersistedDraft(item.sessionId)
+          try { delete draftMirror[item.sessionId] } catch (e) { /* ignore */ }
+        }
+        clearDeadline(outcome)
+        if (outcome === 'press-failed' && engine.reportedOthers) {
+          // 让 5 秒后的下一轮同步还有机会重试（仍受 5 分钟宽限约束）。
+          // 不立刻删标记：并发触发的 syncTimer 会在一瞬间重复提交同一份草稿。
+          var retryKey = item.sessionId + ':' + item.fireAtMs
+          setTimeout(function () {
+            try {
+              if (engine.reportedOthers) delete engine.reportedOthers[retryKey]
+              syncTimer()
+            } catch (e) { /* next poll */ }
+          }, RETRY_MS)
+        }
+        release()
+        if (typeof onDone === 'function') {
+          try { onDone(outcome) } catch (e) { /* finishing must not break reporting */ }
+        }
+      }
+      function fallbackAfterStart(reason) {
+        if (settled) return
+        settled = true
+        cleanup()
+        release()
+        capability.lastSilentReason = reason
+        if (typeof onFallback === 'function') onFallback(reason)
+      }
+
+      Promise.resolve(ref.ready).then(function () {
+        if (settled) return
+        var binding = null
+        var input = null
+        try { binding = sessions.binding(item.sessionId) } catch (e) { binding = null }
+        if (!binding || !binding.ctx) { fallbackAfterStart('no bound session after retain'); return }
+        try {
+          input = conversation.input.for(binding.ctx)
+          if (!input || typeof input.submit !== 'function' || !input.state || typeof input.state.getSnapshot !== 'function') {
+            fallbackAfterStart('conversation.input.for returned no usable input'); return
+          }
+        } catch (e) {
+          fallbackAfterStart('conversation.input.for threw: ' + ((e && e.message) || e)); return
+        }
+        var snapshot = input.state.getSnapshot()
+        var original = String(snapshot.draft || '')
+        var overdue = Date.now() - item.fireAtMs
+        if (overdue > GRACE_MS) {
+          finish('skipped-overdue', '', 'overdue ' + Math.round(overdue / 1000) + 's')
+          return
+        }
+        if (!original.trim()) {
+          finish('skipped-empty', '', 'composer was empty')
+          return
+        }
+        if (snapshot.phase && snapshot.phase !== 'plain') {
+          finish('press-failed', '', 'composer is busy (' + snapshot.phase + ')')
+          return
+        }
+        var seenBusy = false
+        try {
+          unsubscribe = input.state.subscribe(function () {
+            if (settled) return
+            var current = input.state.getSnapshot()
+            if (current.phase !== 'plain') { seenBusy = true; return }
+            if (!seenBusy) return
+            var textNow = String(current.draft || '')
+            // 成功：DSH 的 commit-draft 清空草稿；若用户在往返期间又敲了纯后缀，草稿会变成后缀。
+            // 失败（Host 拒绝/传输异常）则原草稿保留，并可能在 notices 里留下错误。
+            var accepted = textNow.trim() === '' || textNow !== original
+            if (accepted) {
+              finish('sent', 'composer-input', 'submitted through the target session composer')
+            } else {
+              var why = ''
+              try {
+                var notice = input.notices && typeof input.notices.getSnapshot === 'function' ? input.notices.getSnapshot() : null
+                if (notice && notice.text) why = ': ' + String(notice.text).slice(0, 160)
+              } catch (e) { /* ignore */ }
+              finish('press-failed', '', 'composer kept the draft' + why)
+            }
+          })
+        } catch (e) {
+          finish('press-failed', '', 'watching composer state failed: ' + ((e && e.message) || e))
+          return
+        }
+        timeout = setTimeout(function () {
+          if (!settled) finish('press-failed', '', 'composer submission did not settle in 15s')
+        }, 15000)
+        try {
+          input.submit('queue', 'click')
+        } catch (e) {
+          finish('press-failed', '', 'composer input submit threw: ' + ((e && e.message) || e))
+        }
+      }, function (error) {
+        fallbackAfterStart('session retain not ready: ' + ((error && error.message) || error))
+      })
+      return true
+    }
+
+    /** 旧路径：先试带草稿镜像的直连 prompt，再排队等切视图点按钮。 */
+    function dispatchForeignLegacy(item) {
+      var silentTaken = trySilentSend(item, function () {})
+      if (silentTaken) return
+      if (capability.lastSilentReason) {
+        try { reportFire(item.sessionId, item, 'skipped-inactive', '', 'silent path unavailable: ' + capability.lastSilentReason) } catch (e) { /* ignore */ }
+        capability.lastSilentReason = ''
+      }
+      background.queue.push(item)
+      drainBackgroundQueue()
+    }
+
     /**
      * 属于别的会话、已经到点的定时。
      *
-     * 到点按发送只能发生在"当前打开会话的输入框"里，所以实现方式是：
-     * 切到目标会话 → 等它的 composer 就绪（草稿由 dsh 自己恢复）→ 用真实按钮发送 → 切回原会话。
-     * 全程串行（一次只切一个），失焦/失败都会切回并记事件，绝不把用户留在别的会话里。
+     * 优先让目标会话自己的 composer 输入机提交（不依赖视图挂载，多个会话可同时提交）；
+     * 老版本没有那套接口时，才退回"切到目标会话点真实按钮再切回"的串行旧路径。
      */
     function handleForeignDeadlines(others) {
       if (!others || others.length === 0) return
@@ -737,17 +969,18 @@ window.__ModuleLoader__.load({
         var key = item.sessionId + ':' + item.fireAtMs
         if (engine.reportedOthers[key]) continue
         engine.reportedOthers[key] = true
-        // 有该会话的草稿镜像且能拿到会话句柄 → 静默发送（不切视图）；
-        // 否则排队走"切过去发、再切回"。
-        var silentTaken = trySilentSend(item, function () {})
-        if (silentTaken) continue
-        if (capability.lastSilentReason) {
-          try { reportFire(item.sessionId, item, 'skipped-inactive', '', 'silent path unavailable: ' + capability.lastSilentReason) } catch (e) { /* ignore */ }
-          capability.lastSilentReason = ''
+        if (!claimFire(item.sessionId, item.fireAtMs)) {
+          reportFire(item.sessionId, item, 'claimed-elsewhere', '', 'another tab owned the deadline')
+          try {
+            var clearedElsewhere = requestTimerClear(item.sessionId, 'claimed-elsewhere')
+            if (clearedElsewhere && typeof clearedElsewhere.then === 'function') clearedElsewhere.then(syncTimer, syncTimer)
+          } catch (e) { /* next poll */ }
+          continue
         }
-        background.queue.push(item)
+        // 新路径：目标会话自己的输入机；拿不到接口/句柄时再退回旧路径。
+        var started = tryComposerSubmit(item, function () { dispatchForeignLegacy(item) })
+        if (!started) dispatchForeignLegacy(item)
       }
-      drainBackgroundQueue()
     }
 
     function drainBackgroundQueue() {

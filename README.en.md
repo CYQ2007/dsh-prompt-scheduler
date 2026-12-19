@@ -71,8 +71,9 @@ The DSH page has to stay open: the send itself happens in the browser.
 | More than 5 minutes late (sleep, closed page) | No catch-up send; the timer cancels |
 | You send it yourself first | Timer cancels immediately |
 | Page closed / machine asleep | No send (the action lives in the browser) |
-| A timer set in **another session** | At the deadline dsh switches to that session, presses the real send button, then switches back (~0.3–1s; the draft migrates with the view). There is no public way to send into an unopened session on this dsh build, so it cannot be fully silent; if the session cannot be addressed the event log records `skipped-inactive` |
-| A timer on a **blank session** (no message yet) | Not switched into (that would create another blank session); recorded as `skipped-inactive` and the deadline is cleared |
+| A timer set in **another session** | At the deadline the target session's own composer input machine submits its draft (the same submit path as pressing send: queueing, reference serialization, draft cleared on success), **without changing the open view**. The text is the draft that session has persisted at that moment, not a snapshot taken when the timer was set. Only older dsh builds without that interface fall back to switching to the session, pressing the real button, then switching back (`method: button`; `skipped-inactive` if it cannot switch) |
+| **Several sessions due at the same instant** | Each session submits its own draft independently; no cross-talk. The open session still clicks its real send button first and uses the same input machine if the button cannot be hit. Measured with three sessions due in the same millisecond: all succeeded (`method: composer-input`). **The page still has to stay open** (timers and input machines live in the browser process) |
+| A timer on a **blank session** (no message yet) | If the Host already knows that session, the new path submits normally and starts its first turn. A missing/deleted session fails with `press-failed` and is retried within the grace window. The legacy fallback still refuses to switch into a blank session (`skipped-inactive`) |
 | A second timer in the same session | Overwrites the first; there is no timer list |
 | Two tabs, same deadline | Only the first one presses send |
 | A model request is streaming | The send queues until that turn ends |
@@ -145,10 +146,12 @@ One JSON per line; the file rotates to `events.log.1` past 256 KiB:
 {"kind":"clear","source":"http","cleared":true}
 ```
 
-`outcome` is one of `sent` (with `method`: button click, dispatched Enter, or cross-session execution),
-`press-failed` (both paths missed; retried after 5s), `skipped-empty`, `skipped-overdue`,
-`claimed-elsewhere`, or `skipped-inactive` (the target session cannot be addressed: blank, deleted, or
-the page is in the background).
+`outcome` is one of `sent` (with `method`: `button` for a real click, `enter` for a dispatched Enter,
+`composer-input` when the target session's own input machine submitted the draft), `press-failed` (the
+button/input machine did not succeed, or the target input kept its draft; retried after 5s),
+`skipped-empty`, `skipped-overdue`, `claimed-elsewhere`, or `skipped-inactive` (legacy fallback only:
+the target session cannot be addressed or the page is hidden). The legacy fallback may record `silent`
+or a background-switch `button`.
 The agent tool `send_timer` with `action:"log"` reads the same file, and `__psxPromptSchedulerDebug()`
 in the browser console prints the live client state.
 
@@ -181,7 +184,7 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 |---|---|---|
 | `/snapshot` | `{}` | peak snapshot (phase, next off-peak/peak, rule source) |
 | `/snapshot` | `{date, time}` or `{at}` | the same snapshot plus `target` (phase at that instant) |
-| `/timer` | `{sessionId}` | `{ok, timer, nowMs, otherTimers}`: this session's deadline (or null) plus the deadlines other sessions still hold (max 5) |
+| `/timer` | `{sessionId}` | `{ok, timer, nowMs, otherTimers}`: this session's deadline (or null) plus all deadlines other sessions still hold, sorted by fire time |
 | `/timer/set` | `{sessionId, when?, date?, time?, at?, fireAtMs?}` | `{ok, timer}` |
 | `/timer/clear` | `{sessionId, reason?}` | `{ok, cleared, reason?}` |
 | `/timer/report` | `{sessionId, outcome, fireAtMs?, latencyMs?, method?, detail?}` | `{ok, recorded}` |

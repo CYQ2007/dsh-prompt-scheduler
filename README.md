@@ -67,8 +67,9 @@ dsh plugin --profile desktop add dsh-prompt-scheduler
 | 到点时**已过期超过 5 分钟** | 不补发，直接取消（避免把过期内容发出去） |
 | 到点前**你自己手动发了** | 定时立即取消 |
 | **页面关闭 / 电脑睡眠** | 定时不会触发（发送动作发生在浏览器里） |
-| **在别的会话里设的定时** | 到点会**切到那个会话、用真实发送按钮发一次、再切回**（约 0.3–1 秒的视图切换，草稿由 dsh 自己迁移）。当前 dsh 版本没有"不打开会话就发送"的公开入口，所以无法做到完全静默；切不过去时记 `skipped-inactive` |
-| **在"还没发过消息的空白会话"上设定时** | 该会话还不算真实会话，到点**不会切换**过去（否则会新建一个空白会话）；会记 `skipped-inactive` 并清掉定时 |
+| **在别的会话里设的定时** | 到点由**目标会话自己的 composer 输入机**提交（与按发送键同一个提交机：排队、引用序列化、成功后清草稿），**不切当前视图**。文本来自目标会话当时已持久化的草稿，不是设定时存下的快照。只有旧版 dsh 没有该接口时才退回「切过去点真实按钮再切回」（记 `method: button`，切不过去记 `skipped-inactive`） |
+| **多个会话同一时刻到点** | 每个会话各自提交自己的草稿，互不串话；当前会话仍优先点真实发送键，点不到时也走同一输入机。实测 3 个会话同一毫秒到点均成功（回报 `method: composer-input`）。**页面仍需保持打开**（定时器与输入机在浏览器进程里） |
+| **在"还没发过消息的空白会话"上设定时** | 若该会话已存在于 Host，新版路径会正常提交并开始第一轮；不存在/已删除的会话提交失败，记 `press-failed` 并在宽限期内重试。旧版回退路径仍不会切进空白会话（记 `skipped-inactive`） |
 | 同一会话**再次设定** | 覆盖上一条 |
 | 多个标签页设了同一时刻 | 只有先到的那一个按发送 |
 | 模型请求正在跑 | 发送会排队，等这一轮结束后发出 |
@@ -150,8 +151,7 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 {"kind":"clear","source":"http","cleared":true}
 ```
 
-`outcome` 的含义：`sent`（发出去了，`method` 是点按钮、派发 Enter 还是跨会话执行）/ `press-failed`（两种方式都没打中，
-5 秒后重试）/ `skipped-empty`（到点输入框空）/ `skipped-overdue`（过期太久）/ `claimed-elsewhere`（另一个标签页发的）/ `skipped-inactive`（目标会话无法寻址——空白会话、已删除、或页面在后台，这条定时没有执行）。
+`outcome` 的含义：`sent`（发出去了，`method` 是 `button` 点真实按钮、`enter` 派发 Enter、`composer-input` 走目标会话自己的输入机；旧版回退路径可能记 `silent` 或后台切换的 `button`）/ `press-failed`（发送键/输入机都没成功，或目标输入机保留草稿没有接收；5 秒后重试）/ `skipped-empty`（到点输入框空）/ `skipped-overdue`（过期太久）/ `claimed-elsewhere`（另一个标签页发的）/ `skipped-inactive`（仅旧版回退路径：目标会话无法寻址或页面在后台）。
 
 也可以在对话里直接问 agent：工具 `send_timer` 的 `action:"log"` 就是读这个文件。
 浏览器 Console 里 `__psxPromptSchedulerDebug()` 会打印当前状态（`firing` / `open` / `overlayInDom` / `timer`）。
@@ -167,7 +167,7 @@ Get-Content "$env:USERPROFILE\.dsh\storages\prompt-scheduler\events.log" -Tail 2
 |---|---|---|
 | `/snapshot` | `{}` | 峰谷快照（相位、下次谷时/峰时、规则来源） |
 | `/snapshot` | `{date, time}` 或 `{at}` | 同一份快照，另加 `target`（该时刻的相位） |
-| `/timer` | `{sessionId}` | `{ok, timer, nowMs, otherTimers: [...]}`：`timer` 是该会话的 deadline（可为 null），`otherTimers` 是**别的会话**还挂着的（最多 5 条，供跨会话执行与提示用） |
+| `/timer` | `{sessionId}` | `{ok, timer, nowMs, otherTimers: [...]}`：`timer` 是该会话的 deadline（可为 null），`otherTimers` 是**别的会话**还挂着的全部 deadline（按到点时间升序，供跨会话调度与提示用） |
 | `/timer/set` | `{sessionId, when?: 'offpeak'\|'now', date?, time?, at?, fireAtMs?}` | `{ok, timer}` |
 | `/timer/clear` | `{sessionId, reason?}` | `{ok, cleared, reason?}` |
 | `/timer/report` | `{sessionId, outcome, fireAtMs?, latencyMs?, method?, detail?}` | `{ok, recorded}` |

@@ -5,7 +5,38 @@
 
 ## [Unreleased]
 
-暂无。
+### Added
+
+- **多会话同时定时 / 跨会话自动发送**：别的会话到点时不再只能切过去点按钮。现在通过 DSH 自己的
+  会话级 composer 输入机提交：`sessions.retain(id, {source:'draft', connection:false})` →
+  `conversation.input.for(binding.ctx).submit('queue','click')`。它不依赖目标视图挂载、不切当前视图，
+  多个会话同一时刻到点各自提交；发的是目标会话当时已持久化的草稿，不保存/预览消息快照。
+  提交成功后 DSH 清内存草稿，插件再清掉目标会话的持久化 `dsh.conversation.<id>.draft`（保留 view 等其它偏好）；
+  提交失败（输入机保留草稿）记 `press-failed`，不清草稿、不清 deadline，宽限期内重试。
+- 当前会话仍优先点真实发送按钮 / 合成 Enter；视图未挂载或两者都没命中时，同一路径回退到会话输入机，
+  不再直接误报 `press-failed`。
+- Host `/timer` 的 `otherTimers` 改为返回**全部**其它会话的 deadline（原先前 5 条），按到点时间升序；
+  这是跨会话调度器的完整输入。
+
+### Fixed
+
+- 多标签页抢占标记现在带标签页 owner：同一标签页在 `press-failed` 后的重试仍归自己（以前会误判
+  `claimed-elsewhere` 并清掉 deadline）；别的标签页仍只记 `claimed-elsewhere`，不会重复发送。
+  `handleForeignDeadlines` 现在也参与抢占，避免两个标签页同时向同一个后台会话提交。
+
+### Changed
+
+- 卡片里「其他会话还有 N 个定时」的提示改为「到点也会替你发送」（不再说只有当前会话会执行）。
+- 旧版 dsh 没有会话输入机接口时保留原回退顺序：draftMirror 直连 `session.prompt` → 切视图点真实按钮再切回。
+
+### Tests
+
+- `client-dom` 9 → 13：新增跨会话输入机提交（清草稿/清 deadline/不点当前按钮/清持久化草稿）、
+  两个别的会话同一时刻各提交一次、当前会话发送键缺失时回退输入机、提交失败保留草稿与 deadline。
+- `host-smoke` 148 → 150：`otherTimers` 返回全部 7/7 且按时间升序。
+- 在隔离 dsh `0.3.0-rc.4` 上实跑 3 个会话（A/C 后台、B 当前）同一毫秒到点：3/3 回报
+  `sent` / `method: composer-input`，延迟约 75/396/418 ms，3 个草稿全部清空、3 个会话都进入真实对话、
+  当前会话仍是 B、剩余定时 0、页面无异常。普通真实点击 `e2e` 仍 13/13。
 
 ## [0.7.12] - 2026-12-18
 

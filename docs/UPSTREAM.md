@@ -238,3 +238,33 @@ npm run e2e          -- --dsh 0.3.0-rc.4   # 13/13
 
 > 设置页场景沿用旧规则：识别不到「设置」入口按钮时自动跳过（两版都跳过）；设置页小节渲染已由
 > 冒烟里的「定时发送」标签覆盖。
+
+## dsh 0.3.0-rc.4 多会话发送机制核对（2026-12-19）
+
+此前 D20 的结论"别的会话只能切视图点按钮"已过期：读 `@deepseek-ai/dsh-client-ui-conversation`
+与 `dsh-api-session-controller` 的 rc.4 源码，并在隔离实例里实测，发现一条受支持的会话级发送路径：
+
+```js
+const ref = sessions.retain(sessionId, { source: 'draft', connection: false })
+await ref.ready
+const binding = sessions.binding(sessionId)          // retain 后立即有值；不需要打开过 UI
+const input = conversation.input.for(binding.ctx)    // 目标会话自己的 composer 输入机
+input.submit('queue', 'click')                       // 与按发送键同一个提交机
+ref.release()
+```
+
+- `conversation` 是客户端 root 服务（`ctx.get('conversation')` 第三方便可拿到，已有注入探针）；
+  `conversation.input` 的公开方法是 `for(actx)` / `requestDraftInitialization`，`for` 返回该会话的
+  `SessionInput`，含 `state`、`notices`、`submit(mode?, source?)`、`setDraft` 等。
+- `sessions.retain(id,{connection:false})` 后 `sessions.binding(id)` 同步有记录；`input.for(binding.ctx)`
+  会创建该会话的 `SessionInputShell`，从 `localStorage['dsh.conversation.' + sessionId]`
+  读取 DSH 自己持久化的 `{draft:{text,references},view,viewRequest}`。
+- `input.submit('queue','click')` 在没有挂载 React 视图的后台会话上也会：`phase` plain→sending→plain，
+  成功后 `draft` 清空并写一条真实的 `session.prompt`（Host 把会话从 blank 变成真实对话）。
+- 只有已挂载的 `DefaultConversationViews` 才调用 `bindDraftPersistence(actions.setDraft)`；未挂载时
+  提交机只清内存状态，`localStorage` 草稿需要额外清（保留 view/viewRequest）。
+- 实测 3 个会话（A/C 后台、B 当前）同一毫秒到点：3/3 `sent` / `method: composer-input`，延迟约
+  75/396/418 ms，草稿全清、当前视图未变、无页面异常。
+
+> 之前 0.7.3 的"retain 后 binding 仍为空"是旧版行为；当前 rc.4 不再如此。`0.2.x / 0.3.0-alpha`
+> 上未重跑这条新路径，插件保留了旧回退。

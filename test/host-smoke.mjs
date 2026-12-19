@@ -438,6 +438,22 @@ const homeMain = makeHome('main')
     )
     await callRoute(handler, '/timer/clear', { sessionId: 'sess-other' })
 
+    // 跨会话调度器需要看到所有会话的 deadline；不能只给前 5 条，否则第 6 个之后的会话永远不会到点。
+    const manyBase = Date.parse('2026-11-04T12:01:00Z')
+    const manyIds = ['sess-many-6', 'sess-many-1', 'sess-many-7', 'sess-many-3', 'sess-many-2', 'sess-many-5', 'sess-many-4']
+    for (let i = 0; i < manyIds.length; i += 1) {
+      await callRoute(handler, '/timer/set', { sessionId: manyIds[i], fireAtMs: manyBase + i * 1000 })
+    }
+    const viewMany = await callRoute(handler, '/timer', { sessionId: 'sess-a' })
+    const otherMany = viewMany.body?.otherTimers ?? []
+    checkEqual('/timer otherTimers 返回全部（7/7）而不是前 5 条', otherMany.length, 7)
+    checkEqual(
+      '/timer otherTimers 按到点时间升序',
+      otherMany.map((item) => item.fireAtMs - manyBase),
+      [0, 1000, 2000, 3000, 4000, 5000, 6000],
+    )
+    for (const id of manyIds) await callRoute(handler, '/timer/clear', { sessionId: id })
+
 
     const setOffPeak = await callRoute(handler, '/timer/set', { sessionId: 'sess-a', when: 'offpeak' })
     console.log('[smoke] /timer/set when=offpeak =', JSON.stringify(setOffPeak.body))
