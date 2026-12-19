@@ -82,6 +82,7 @@ window.__ModuleLoader__.load({
         gapLeft: '（',
         gapRight: '后）',
         othersPending: '其他会话还有 {n} 个定时（最近 {time}）——到点也会替你发送。',
+        othersPendingLegacy: '其他会话还有 {n} 个定时（最近 {time}）——旧版 dsh 只能尝试发送，可能切换当前会话。',
         settingsTitle: '定时发送',
         settingsVersion: '版本',
         settingsConfig: '配置文件',
@@ -155,6 +156,7 @@ window.__ModuleLoader__.load({
         gapLeft: ' (',
         gapRight: ')',
         othersPending: 'Other sessions still hold {n} timer(s) (next {time}); they will be sent too.',
+        othersPendingLegacy: 'Other sessions still hold {n} timer(s) (next {time}); this dsh build can only try, and may switch the open session.',
         settingsTitle: 'Timed send',
         settingsVersion: 'Version',
         settingsConfig: 'Config file',
@@ -749,6 +751,20 @@ window.__ModuleLoader__.load({
         return pluginCtx && pluginCtx.get ? pluginCtx.get('uiWorkspace') : undefined
       } catch (e) {
         return undefined
+      }
+    }
+
+    /** 当前 dsh 是否提供按会话 composer 输入机（0.2.2-rc.* 起；0.2.1-rc.5 没有）。 */
+    function composerInputAvailable() {
+      try {
+        var sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : null
+        var conversation = pluginCtx && pluginCtx.get ? pluginCtx.get('conversation') : null
+        return !!(
+          sessions && typeof sessions.retain === 'function' && typeof sessions.binding === 'function' &&
+          conversation && conversation.input && typeof conversation.input.for === 'function'
+        )
+      } catch (e) {
+        return false
       }
     }
 
@@ -2203,7 +2219,7 @@ window.__ModuleLoader__.load({
         // 别的会话还挂着定时：明确告知"不会被执行"，避免静默失效。
         otherTimers.length > 0
           ? h('p', { className: 'psx-muted psx-other', style: { margin: 0 } },
-              t('othersPending')
+              t(composerInputAvailable() ? 'othersPending' : 'othersPendingLegacy')
                 .replace('{n}', String(otherTimers.length))
                 .replace('{time}', clockOf(otherTimers[0].fireAtMs)))
           : null,

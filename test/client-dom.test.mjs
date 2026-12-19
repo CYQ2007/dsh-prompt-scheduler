@@ -405,7 +405,7 @@ test('整卡可拖拽，松手/失焦后停止跟随', async (t) => {
   assert.equal(pop.style.transform, afterBlur, '失焦后不应继续跟随')
 })
 
-test('别的会话还有定时时，卡片明确提示也会代为发送', async (t) => {
+test('旧版没有会话输入机时，卡片诚实提示只能尝试发送/可能切换会话', async (t) => {
   t.after(closeAll)
   const future = Date.now() + 30 * 60 * 1000
   const { window, registered, calls } = boot(
@@ -420,7 +420,7 @@ test('别的会话还有定时时，卡片明确提示也会代为发送', async
   const warning = window.document.querySelector('.psx-other')
   assert.ok(warning, '应显示"其他会话还有定时"的提示')
   assert.match(warning.textContent, /其他会话|Other sessions/)
-  assert.match(warning.textContent, /也会|sent too/, '提示应说明这些会话的定时也会被执行，而不是旧的"只有当前会话会执行"')
+  assert.match(warning.textContent, /旧版|只能尝试|can only try|may switch/, '没有新接口时应如实说明旧版行为，不能承诺静默并行发送')
 })
 
 test('别的会话的定时到点：拿不到会话切换能力时记 skipped-inactive（不静默消失）', async (t) => {
@@ -596,6 +596,11 @@ test('两个别的会话同一时刻到点：各自提交一次，互不串话�
   }
   assert.deepEqual(harness.released.sort(), ['sess-a', 'sess-b'], '两个临时 retain 都应释放')
   assert.equal(window.document.querySelector('.psx-btn').isConnected, true, '当前会话按钮仍在，不切视图')
+  window.document.querySelector('.psx-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await tick(150)
+  const hint = window.document.querySelector('.psx-other')
+  assert.ok(hint, '有新接口时应显示其他会话定时提示')
+  assert.match(hint.textContent, /也会|sent too/, '有新接口时应提示其他会话也会到点发送')
 })
 
 test('当前会话的发送键点不到时，回退到同一个输入机提交，不误报 press-failed', async (t) => {
