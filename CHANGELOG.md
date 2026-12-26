@@ -7,6 +7,14 @@
 
 暂无。
 
+## [0.8.1] - 2026-12-26
+
+### Changed
+
+- 兼容矩阵（`dsh.compatibility.dshReleases`）新增 `0.3.0-rc.5` 与 `0.4.0-alpha.1`：
+  - `0.3.0-rc.5`（2026-12-23，stable）：上游只改了 pwsh 工具省略 `description` 与前台命令超时转后台的状态显示。隔离跑 `compat:smoke` 9/9、`e2e` 13/13；虚拟机内 dsh web + 伪模型实测三会话同一时刻到点 3/3 `sent`（当前会话 `button` 24 ms，后台 `composer-input` 324/333 ms），草稿全清、当前视图不变、无页面异常。
+  - `0.4.0-alpha.1`（2026-12-23，develop）：上游大更新（Agent/SubAgent、Cordis 事件监听、工具注册表等重构）。本插件依赖的 `ctx.inject`、`ctx.get('slots')`、`slots.inject`、`sessions.retain`/`sessions.binding`/`conversation.input.for` 未变；隔离跑 `compat:smoke` 9/9、`e2e` 13/13；虚拟机内三会话同一时刻到点 3/3 `sent`（当前 `button` 23 ms，后台 `composer-input` 456/486 ms），草稿全清、当前视图不变、伪模型收到三条消息、无 pageerror。详见 `docs/UPSTREAM.md`。
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

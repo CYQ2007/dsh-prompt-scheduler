@@ -71,7 +71,7 @@ The DSH page has to stay open: the send itself happens in the browser.
 | More than 5 minutes late (sleep, closed page) | No catch-up send; the timer cancels |
 | You send it yourself first | Timer cancels immediately |
 | Page closed / machine asleep | No send (the action lives in the browser) |
-| A timer set in **another session** | At the deadline the target session's own composer input machine submits its draft (the same submit path as pressing send: queueing, reference serialization, draft cleared on success), **without changing the open view**. The text is the draft that session has persisted at that moment, not a snapshot taken when the timer was set. The interface exists since dsh `0.2.2-rc.1` (verified in isolated runs on `0.2.2-rc.5` and `0.3.0-rc.4`); only older builds without it, such as `0.2.1-rc.5`, fall back to switching to the session, pressing the real button, then switching back (`method: button`; `skipped-inactive` if it cannot switch) |
+| A timer set in **another session** | At the deadline the target session's own composer input machine submits its draft (the same submit path as pressing send: queueing, reference serialization, draft cleared on success), **without changing the open view**. The text is the draft that session has persisted at that moment, not a snapshot taken when the timer was set. The interface exists since dsh `0.2.2-rc.1` (verified on `0.2.2-rc.5`, `0.3.0-rc.4`, `0.3.0-rc.5` and `0.4.0-alpha.1`); only older builds without it, such as `0.2.1-rc.5`, fall back to switching to the session, pressing the real button, then switching back (`method: button`; `skipped-inactive` if it cannot switch) |
 | **Several sessions due at the same instant** | Each session submits its own draft independently; no cross-talk. The open session still clicks its real send button first and uses the same input machine if the button cannot be hit. Measured with three sessions due in the same millisecond: all succeeded (`method: composer-input`). **The page still has to stay open** (timers and input machines live in the browser process) |
 | A timer on a **blank session** (no message yet) | If the Host already knows that session, the new path submits normally and starts its first turn. A missing/deleted session fails with `press-failed` and is retried within the grace window. The legacy fallback still refuses to switch into a blank session (`skipped-inactive`) |
 | A second timer in the same session | Overwrites the first; there is no timer list |
@@ -192,7 +192,7 @@ Business failures return `200 + {ok:false, code, message}`; protocol errors use 
 
 ### Compatibility
 
-Supported from dsh `0.2.1-rc.5` onward (including 0.2.2-rc.*, 0.2.3-alpha.* and 0.3.0-*). We do not list
+Supported from dsh `0.2.1-rc.5` onward (including 0.2.2-rc.*, 0.2.3-alpha.*, 0.3.0-* and 0.4.0-*). We do not list
 individual builds - upstream moves too fast for a list to stay true; per-build results live in
 [`docs/UPSTREAM.md`](docs/UPSTREAM.md) and the changelog.
 

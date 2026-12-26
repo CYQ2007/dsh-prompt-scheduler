@@ -274,3 +274,19 @@ ref.release()
 > `sent` / `composer-input`，延迟约 80/611/654 ms，草稿全清、当前会话不变、无页面异常。因此新能力
 > 适用于 `0.2.2-rc.1` 及之后具备该接口的版本（运行时仍需能力探测；实测覆盖 `0.2.2-rc.5` 与
 > `0.3.0-rc.4`）；`0.2.1-rc.5` 自动回退旧路径，提示文案也按运行时能力切换。
+
+## dsh 0.3.0-rc.5 与 0.4.0-alpha.1 实测（2026-12-23）
+
+2026-12-23 上游连发两版：`0.3.0-rc.5`（stable，发布说明只改了 pwsh 工具省略 `description` 与前台命令超时转后台的状态显示，与插件相关条目：无）与 `0.4.0-alpha.1`（develop，大更新：Agent/SubAgent、Cordis 事件监听、工具注册表、Session fork 等重构）。两者均在隔离 npm 环境和 Windows 10 LTSC 虚拟机（dsh web + Edge + fake-echo 伪模型）做了实测：
+
+| 测试 | 0.3.0-rc.5 | 0.4.0-alpha.1 |
+|---|---|---|
+| 隔离 npm `compat:smoke` | 9/9 通过 | 9/9 通过 |
+| 隔离 npm `e2e`（真实点击） | 13/13 通过（设置页小节仍 SKIP） | 13/13 通过（设置页小节仍 SKIP） |
+| VM 内卡片 UI（`vm-card-test.mjs`） | 正常，无 pageerror | 正常，无 pageerror |
+| VM 内三会话同一 `fireAtMs` 到点 | 3/3 `sent`：当前 `button` 24 ms；后台 `composer-input` 324/333 ms | 3/3 `sent`：当前 `button` 23 ms；后台 `composer-input` 456/486 ms |
+| 到点后草稿 / 当前视图 / 剩余 timer | 3 草稿清空；当前视图不变；timer 清空 | 3 草稿清空；当前视图不变；timer 清空 |
+| 伪模型 requests.log | 3 条对应草稿均到达 | 3 条对应草稿均到达 |
+
+- 0.4.0-alpha.1 的破坏性变更集中在 Host 端 Agent/SubAgent/Cordis/工具注册表/fork 接口；prompt-scheduler 仅依赖 `ctx.inject(['webServer'/'tools'/'commandUi'])`、客户端 `ctx.inject(['conversation'])`、`ctx.get('slots')`、`slots.inject`、`sessions.retain`/`sessions.binding`、`conversation.input.for`，实测均未被破坏。
+- 兼容矩阵（`package.json` 的 `dsh.compatibility.dshReleases`）已写入 `0.3.0-rc.5` 与 `0.4.0-alpha.1`。实测证据保存在 `D:\vm-test-work\`（`rc5-*`、`alpha1-*` 前缀文件）。
