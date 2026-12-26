@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-scheduler",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Arm a timer on the dsh send button: at the chosen time the plugin presses send for you, so the message that leaves the composer is whatever is in it then.",
   "keywords": [
     "dsh",
@@ -71,7 +71,8 @@
         "0.3.0-rc.4": "compatible",
         "0.3.0-rc.5": "compatible",
         "0.4.0-alpha.1": "compatible",
-        "0.4.0-alpha.2": "compatible"
+        "0.4.0-alpha.2": "compatible",
+        "0.4.0-rc.1": "compatible"
       }
     }
   },

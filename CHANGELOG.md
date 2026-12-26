@@ -7,6 +7,12 @@
 
 暂无。
 
+## [0.8.3] - 2026-12-27
+
+### Changed
+
+- 兼容矩阵（`dsh.compatibility.dshReleases`）新增 `0.4.0-rc.1`（2026-12-26，0.4.0 首个 RC，已进 stable/develop feed）：汇总了自 0.3.0-rc.5 以来 0.4 系列的大更新（会话全文搜索、辅助模型配置、多工作区目录、上下文压缩、Cordis Fiber、PTC scoped-repl、Forge 服务拆分等），均未破坏本插件依赖的 composer 输入机与 client slots。隔离 npm 环境 `compat:smoke` 9/9、`e2e` 13/13；VM 内 dsh web + 伪模型三会话同一时刻到点 3/3 `sent`（当前会话 `button`，`latencyMs=9`，事件落盘晚约 1.09 s；后台 `composer-input`，`latencyMs=1426/1450`，VM 当时较慢），草稿全清、当前视图不变、伪模型收到三条对应消息、无 pageerror。详见 `docs/UPSTREAM.md`。
+
 ## [0.8.2] - 2026-12-26
 
 ### Changed

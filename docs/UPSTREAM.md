@@ -298,3 +298,11 @@ ref.release()
 - 隔离 npm 环境（`@deepseek-ai/dsh@0.4.0-alpha.2`）：`compat:smoke` 9/9、`e2e` 13/13（设置页小节仍 SKIP，其余全部通过）。
 - Windows 10 LTSC 虚拟机（dsh web + Edge + fake-echo）：卡片 UI 正常、无 pageerror；三会话同一 `fireAtMs` 到点 3/3 `sent`，当前会话 `method=button` 14 ms、后台 `method=composer-input` 514/545 ms；草稿全清、当前视图不变、伪模型收到 `vm-a-draft-alpha` / `vm-b-draft-bravo` / `vm-c-draft-charlie` 三条请求。
 - `dsh.compatibility.dshReleases` 已写入 `0.4.0-alpha.2`。证据：`D:\vm-test-work\alpha2-*`。
+
+## dsh 0.4.0-rc.1 实测（2026-12-27）
+
+0.4.0 首个候选版 `0.4.0-rc.1` 已于 2026-12-26 16:15Z 左右进入 desktop stable/develop feed（npm `next`；GitHub Release `dsh-v0.4.0-rc.1`）。它汇总了自 0.3.0-rc.5 以来的全部 0.4 大更新（含 alpha.1/alpha.2/alpha.3 的内容）；对本插件而言仍只依赖 composer 输入机与 client slots，发布说明没有相关破坏性变更。
+
+- 隔离 npm 环境（`@deepseek-ai/dsh@0.4.0-rc.1`，官方 registry）：`compat:smoke` 9/9、`e2e` 13/13（设置页小节仍 SKIP，其余全部通过）。
+- Windows 10 LTSC 虚拟机（dsh web + Edge + fake-echo）：卡片 UI 正常、无 pageerror；三会话同一 `fireAtMs` 到点 3/3 `sent`：当前会话 `method=button`（`latencyMs=9`，事件落盘比 `fireAtMs` 晚约 1.09 s），后台两会话 `method=composer-input`（`latencyMs=1426/1450`）；草稿全清、当前视图不变、伪模型收到 `vm-a-draft-alpha` / `vm-b-draft-bravo` / `vm-c-draft-charlie` 三条请求（1:18:03–07；当时 VM 较慢导致到点整体滞后，但全部成功）。
+- `dsh.compatibility.dshReleases` 已写入 `0.4.0-rc.1`。证据：`D:\vm-test-work\rc1-*`。
