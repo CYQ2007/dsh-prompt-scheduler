@@ -290,3 +290,11 @@ ref.release()
 
 - 0.4.0-alpha.1 的破坏性变更集中在 Host 端 Agent/SubAgent/Cordis/工具注册表/fork 接口；prompt-scheduler 仅依赖 `ctx.inject(['webServer'/'tools'/'commandUi'])`、客户端 `ctx.inject(['conversation'])`、`ctx.get('slots')`、`slots.inject`、`sessions.retain`/`sessions.binding`、`conversation.input.for`，实测均未被破坏。
 - 兼容矩阵（`package.json` 的 `dsh.compatibility.dshReleases`）已写入 `0.3.0-rc.5` 与 `0.4.0-alpha.1`。实测证据保存在 `D:\vm-test-work\`（`rc5-*`、`alpha1-*` 前缀文件）。
+
+## dsh 0.4.0-alpha.2 实测（2026-12-26）
+
+官方 npm `@deepseek-ai/dsh` 与 GitHub Releases 显示 2026-12-26 的 0.4 预发布是 **`0.4.0-alpha.2`**（`dist-tags.alpha`，develop feed），并不存在 `0.4.0-rc.2`。alpha.2 发布说明相关改动：会话全文搜索、长会话流畅度、上下文压缩机制、Cordis Fiber `signal`/`task()`、PTC 统一 `scoped-repl`、`agents.create`、Forge 服务拆分等；没有涉及 prompt-scheduler 使用的会话 composer 输入机与 client slots。
+
+- 隔离 npm 环境（`@deepseek-ai/dsh@0.4.0-alpha.2`）：`compat:smoke` 9/9、`e2e` 13/13（设置页小节仍 SKIP，其余全部通过）。
+- Windows 10 LTSC 虚拟机（dsh web + Edge + fake-echo）：卡片 UI 正常、无 pageerror；三会话同一 `fireAtMs` 到点 3/3 `sent`，当前会话 `method=button` 14 ms、后台 `method=composer-input` 514/545 ms；草稿全清、当前视图不变、伪模型收到 `vm-a-draft-alpha` / `vm-b-draft-bravo` / `vm-c-draft-charlie` 三条请求。
+- `dsh.compatibility.dshReleases` 已写入 `0.4.0-alpha.2`。证据：`D:\vm-test-work\alpha2-*`。

@@ -7,6 +7,12 @@
 
 暂无。
 
+## [0.8.2] - 2026-12-26
+
+### Changed
+
+- 兼容矩阵（`dsh.compatibility.dshReleases`）新增 `0.4.0-alpha.2`（2026-12-26，develop；上游实际没有发布 rc.2）：会话全文搜索、长会话流畅度、上下文压缩、Cordis Fiber 任务与 PTC scoped-repl 等改动与本插件无关。隔离 npm 环境 `compat:smoke` 9/9、`e2e` 13/13；VM 内 dsh web + 伪模型三会话同一时刻到点 3/3 `sent`（当前 `button` 14 ms，后台 `composer-input` 514/545 ms），草稿全清、当前视图不变、伪模型收到三条对应消息、无 pageerror。详见 `docs/UPSTREAM.md`。
+
 ## [0.8.1] - 2026-12-26
 
 ### Changed
