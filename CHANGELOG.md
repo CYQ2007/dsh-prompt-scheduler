@@ -7,6 +7,18 @@
 
 暂无。
 
+## [0.8.4] - 2027-01-01
+
+### Fixed
+
+- 修复 2027 元旦等节假日被误判为峰时：内置 `DEFAULT_PEAK_HOLIDAYS` 补齐 2027 年公众假期（与当前 `dsh-cost-meter` 的 `DEFAULT_PEAK_HOLIDAYS` 对齐，2026+2027 共 39 天）；同时修复设置页保存空 `peakHolidays` 会写入 `[]` 并压掉 cost-meter 账本节假日的问题——空列表/空串现在表示不覆盖，`configSet` 清空或原样保存生效列表时不再落盘覆盖，`configRead` 返回当前生效列表。用真实 profile 数据验证 2027-01-01 17:29 北京判定为 `offpeak / holiday`（cost-meter 读到 39 个节假日）。
+- 修复 DSH 0.4 新建对话页用工作区选择器切换时草稿被搬走/覆盖的问题：插件监听 `dsh.conversation.*` 的草稿持久化写入，发现“源会话被清空 + 同一份完整 `DraftSnapshot` 写入并覆盖另一空白会话”时恢复两边草稿（纯文字、引用、引号、命令芯片无损；源草稿带附件时保守跳过，不破坏 DSH 的附件绑定）。不同工作区的新对话可以各自保留草稿并同时定时；隔离 dsh 0.4.0-rc.1 / 0.4.0-rc.2 实测：A/B 同刻到点分别发出 `draft-B`（当前会话 `button`）与 `draft-A`（`composer-input`），伪模型收到两条对应消息。
+
+### Changed
+
+- 兼容矩阵（`dsh.compatibility.dshReleases`）新增 `0.4.0-rc.2`（2026-12-29，已进入 stable feed 与 npm `next`）：仅修复新建文件权限与结束轮次分叉按钮显示，未触及本插件契约；README 的已验证列表补上 rc.2。`compat-smoke` 渲染检查在当前 Edge 159 的 `--dump-dom` 返回空时回退到 Playwright，rc.1/rc.2 均 9/9；`e2e` 13/13（设置页小节仍 SKIP）。
+- 兼容矩阵新增 `0.4.1-alpha.1`（2026-12-30，alpha）：默认改为智能体模式（`ptc`），原标准模式改名传统模式（`standard`）且默认关闭，极简模式隐藏，内置创造模式（`cordis`）移除并别名到 `standard`；新增 `agentPresets.select`（替代 `recompose`）和按预设启用 `tool-cua`。本插件依赖的 composer 输入机与 client slots 未变；隔离 npm alpha.1 的 `compat:smoke` 9/9、`e2e` 13/13，草稿保护 + 同刻定时端到端通过。真实标准/创造模式会话各复制一份到隔离 alpha.1：历史都能正常打开（界面显示传统模式），创造会话成功续聊；标准会话仅因隔离环境未登录旧的 `deepseek-account` 模型而提示登录，不是预设迁移故障。
+
 ## [0.8.3] - 2026-12-27
 
 ### Changed

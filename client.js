@@ -30,6 +30,7 @@ window.__ModuleLoader__.load({
     var RETRY_MS = 5000
     var GRACE_MS = 5 * 60 * 1000
     var PRESETS_TTL_MS = 30000
+    var DRAFT_GUARD_WINDOW_MS = 5000
 
     // ---------------------------------------------------------------- dictionaries
     var DICT = {
@@ -768,6 +769,215 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // ---------------------------------------------------------------- draft move guard
+    // DSH 0.4's workspace picker on the new-conversation page moves the current blank
+    // Session's draft into the target workspace's blank Session: it clears the source
+    // draft and overwrites whatever draft the target already had. Timers send each
+    // Session's own persisted draft, so after that move one timer fires empty and
+    // another sends the wrong text. DSH exposes no hook to decline that move, so we
+    // observe the conversation-draft persistence writes and undo that destructive
+    // overwrite: both Sessions keep the drafts they had before the switch.
+    //
+    // Deliberately narrow:
+    //   - only localStorage keys `dsh.conversation.<sessionId>`;
+    //   - only when a Session is cleared and, within a few seconds, the exact same
+    //     draft snapshot appears in another Session;
+    //   - only for blank Sessions (the new-conversation workspace picker);
+    //   - only when the source had no attachments (DSH owns their file previews and
+    //     rebinds them internally; plain text, references, quotes and command chips
+    //     are restored intact from the stored DraftSnapshot).
+    var draftMoveGuard = {
+      installed: false,
+      originalSetItem: null,
+      wrappedSetItem: null,
+      restoring: 0,
+      sourceClears: {},
+      timers: [],
+    }
+    var draftAttachmentCount = {}
+
+    function guardStableJson(value) {
+      if (value === null || typeof value !== 'object') return JSON.stringify(value)
+      if (Array.isArray(value)) {
+        var arr = []
+        for (var i = 0; i < value.length; i += 1) arr.push(guardStableJson(value[i]))
+        return '[' + arr.join(',') + ']'
+      }
+      var keys = Object.keys(value).sort()
+      var out = []
+      for (var j = 0; j < keys.length; j += 1) out.push(JSON.stringify(keys[j]) + ':' + guardStableJson(value[keys[j]]))
+      return '{' + out.join(',') + '}'
+    }
+    function guardDraftOf(conversation) {
+      if (!conversation || typeof conversation !== 'object') return null
+      var candidate = conversation.draft
+      if (typeof candidate === 'string') return { raw: candidate, text: candidate }
+      if (candidate && typeof candidate === 'object' && typeof candidate.text === 'string') return { raw: candidate, text: candidate.text }
+      return null
+    }
+    function guardSameDraft(a, b) {
+      if (!a || !b) return false
+      return guardStableJson(a) === guardStableJson(b)
+    }
+    function guardClone(value) {
+      try { return JSON.parse(JSON.stringify(value)) } catch (e) { return value }
+    }
+    function guardParse(raw) {
+      if (!raw) return null
+      try { var value = JSON.parse(raw); return value && typeof value === 'object' ? value : null } catch (e) { return null }
+    }
+    function guardWriteDraft(storage, sessionId, draftRaw) {
+      var key = CONVERSATION_DRAFT_PREFIX + sessionId
+      var conversation = guardParse(storage.getItem(key))
+      if (!conversation) conversation = { draft: { text: '', references: [] }, view: null, viewRequest: null }
+      conversation.draft = draftRaw
+      var original = draftMoveGuard.originalSetItem
+      if (original) original.call(storage, key, JSON.stringify(conversation))
+      else storage.setItem(key, JSON.stringify(conversation))
+    }
+    function guardSessionIsBlank(sessionId) {
+      try {
+        var sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : null
+        var snapshot = sessions && sessions.list && typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null
+        var row = snapshot && snapshot.byId ? snapshot.byId[sessionId] : null
+        if (!row) return true
+        return row.blank === true
+      } catch (e) {
+        return true
+      }
+    }
+    function guardRestoreShell(sessionId, draftRaw) {
+      var sessions = null
+      var conversation = null
+      try {
+        sessions = pluginCtx && pluginCtx.get ? pluginCtx.get('sessions') : null
+        conversation = pluginCtx && pluginCtx.get ? pluginCtx.get('conversation') : null
+      } catch (e) { return }
+      if (!sessions || typeof sessions.retain !== 'function' || typeof sessions.binding !== 'function' ||
+          !conversation || !conversation.input || typeof conversation.input.for !== 'function') return
+      var ref = null
+      try { ref = sessions.retain(sessionId, { source: 'draft', connection: false }) } catch (e) { return }
+      function release() {
+        try {
+          if (ref && typeof ref.release === 'function') ref.release()
+          else if (ref && typeof ref.releaseReference === 'function') ref.releaseReference()
+        } catch (e) { /* best effort */ }
+        ref = null
+      }
+      Promise.resolve(ref && ref.ready !== undefined ? ref.ready : undefined).then(function () {
+        try {
+          var binding = sessions.binding(sessionId)
+          if (!binding || !binding.ctx) return
+          var input = conversation.input.for(binding.ctx)
+          if (!input || !input.state || typeof input.state.getSnapshot !== 'function' || typeof input.setDraft !== 'function') return
+          var snap = input.state.getSnapshot()
+          if (snap && snap.phase && snap.phase !== 'plain' && snap.phase !== 'claimed') return
+          draftMoveGuard.restoring += 1
+          try { input.setDraft(draftRaw) } finally { draftMoveGuard.restoring -= 1 }
+        } catch (e) { /* best effort */ }
+        release()
+      }, release)
+    }
+    function guardScheduleRestore(sessionId, draftRaw) {
+      var timer = setTimeout(function () {
+        var at = draftMoveGuard.timers.indexOf(timer)
+        if (at >= 0) draftMoveGuard.timers.splice(at, 1)
+        guardRestoreShell(sessionId, draftRaw)
+      }, 30)
+      draftMoveGuard.timers.push(timer)
+    }
+    function guardAfterDraftWrite(storage, key, oldRaw, newRaw) {
+      if (draftMoveGuard.restoring > 0) return
+      if (key.indexOf(CONVERSATION_DRAFT_PREFIX) !== 0) return
+      var sessionId = key.slice(CONVERSATION_DRAFT_PREFIX.length)
+      if (!sessionId) return
+      var oldDraft = guardDraftOf(guardParse(oldRaw))
+      var newDraft = guardDraftOf(guardParse(newRaw))
+      if (!oldDraft && !newDraft) return
+      var now = Date.now()
+      var oldText = oldDraft ? oldDraft.text : ''
+      var newText = newDraft ? newDraft.text : ''
+      if (newText !== '') delete draftMoveGuard.sourceClears[sessionId]
+      if (oldText !== '' && newText === '') {
+        draftMoveGuard.sourceClears[sessionId] = { draft: guardClone(oldDraft.raw), at: now }
+        return
+      }
+      if (newText === '' || !newDraft) return
+      if (oldDraft && guardSameDraft(oldDraft.raw, newDraft.raw)) return
+      var sourceId = ''
+      var pending = draftMoveGuard.sourceClears
+      var ids = Object.keys(pending)
+      for (var i = 0; i < ids.length; i += 1) {
+        var id = ids[i]
+        if (id === sessionId) continue
+        var entry = pending[id]
+        if (!entry || now - entry.at > DRAFT_GUARD_WINDOW_MS) { delete pending[id]; continue }
+        if (!guardSameDraft(entry.draft, newDraft.raw)) continue
+        if (draftAttachmentCount[id] !== 0) continue
+        if (!guardSessionIsBlank(id) || !guardSessionIsBlank(sessionId)) continue
+        var sourceDraft = guardDraftOf(guardParse(storage.getItem(CONVERSATION_DRAFT_PREFIX + id)))
+        if (sourceDraft && sourceDraft.text !== '') continue
+        sourceId = id
+        break
+      }
+      if (!sourceId) return
+      var pendingEntry = pending[sourceId]
+      delete pending[sourceId]
+      var targetDraft = oldDraft ? guardClone(oldDraft.raw) : { text: '', references: [] }
+      var sourceDraftRaw = guardClone(pendingEntry.draft)
+      var previousRestoring = draftMoveGuard.restoring
+      draftMoveGuard.restoring += 1
+      try {
+        guardWriteDraft(storage, sessionId, targetDraft)
+        guardWriteDraft(storage, sourceId, sourceDraftRaw)
+      } finally {
+        draftMoveGuard.restoring = previousRestoring
+      }
+      guardScheduleRestore(sessionId, targetDraft)
+      guardScheduleRestore(sourceId, sourceDraftRaw)
+    }
+    function installDraftMoveGuard() {
+      if (draftMoveGuard.installed) return
+      var proto = null
+      try { proto = window.Storage && window.Storage.prototype } catch (e) { proto = null }
+      if (!proto || typeof proto.setItem !== 'function') return
+      var original = proto.setItem
+      draftMoveGuard.originalSetItem = original
+      var wrapped = function (key, value) {
+        if (draftMoveGuard.restoring > 0) return original.apply(this, arguments)
+        var oldRaw = null
+        var isLocalDraft = false
+        try {
+          isLocalDraft = this === window.localStorage && typeof key === 'string' && key.indexOf(CONVERSATION_DRAFT_PREFIX) === 0
+          if (isLocalDraft) oldRaw = this.getItem(key)
+        } catch (e) { isLocalDraft = false }
+        var result = original.apply(this, arguments)
+        if (isLocalDraft) {
+          try { guardAfterDraftWrite(this, key, oldRaw, String(value)) } catch (e) { /* never break draft writes */ }
+        }
+        return result
+      }
+      draftMoveGuard.wrappedSetItem = wrapped
+      proto.setItem = wrapped
+      draftMoveGuard.installed = true
+    }
+    function uninstallDraftMoveGuard() {
+      if (!draftMoveGuard.installed) return
+      try {
+        // Only unwind our own wrapper: another plugin may have patched setItem after us.
+        if (window.Storage && window.Storage.prototype && draftMoveGuard.originalSetItem &&
+            window.Storage.prototype.setItem === draftMoveGuard.wrappedSetItem) {
+          window.Storage.prototype.setItem = draftMoveGuard.originalSetItem
+        }
+      } catch (e) { /* best effort */ }
+      for (var i = 0; i < draftMoveGuard.timers.length; i += 1) clearTimeout(draftMoveGuard.timers[i])
+      draftMoveGuard.timers = []
+      draftMoveGuard.sourceClears = {}
+      draftMoveGuard.originalSetItem = null
+      draftMoveGuard.wrappedSetItem = null
+      draftMoveGuard.installed = false
+    }
+
     /** DSH 按会话持久化的 composer 草稿键（与 ui-conversation 的 readConversationDraft 同源）。 */
     var CONVERSATION_DRAFT_PREFIX = 'dsh.conversation.'
     /**
@@ -786,7 +996,8 @@ window.__ModuleLoader__.load({
         var parsed = JSON.parse(raw)
         if (!parsed || typeof parsed !== 'object') return false
         parsed.draft = { text: '', references: [] }
-        window.localStorage.setItem(key, JSON.stringify(parsed))
+        draftMoveGuard.restoring += 1
+        try { window.localStorage.setItem(key, JSON.stringify(parsed)) } finally { draftMoveGuard.restoring -= 1 }
         return true
       } catch (e) {
         return false
@@ -1684,14 +1895,16 @@ window.__ModuleLoader__.load({
       var btnRef = React.useRef(null)
       var draft = ''
       var phase = ''
+      var attachmentCount = 0
       try {
         if (props && typeof props.useInput === 'function') {
           draft = props.useInput(function (input) { return (input && input.draft) || '' }) || ''
           // dsh 的 composer 状态机：'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'。
           // 'sending' 出现 = 用户（或我们的 pressSend）真的发出了一条消息。
           phase = props.useInput(function (input) { return (input && input.phase) || '' }) || ''
+          attachmentCount = props.useInput(function (input) { return input && Array.isArray(input.attachmentIds) ? input.attachmentIds.length : 0 }) || 0
         }
-      } catch (e) { draft = ''; phase = '' }
+      } catch (e) { draft = ''; phase = ''; attachmentCount = 0 }
 
       React.useEffect(function () {
         if (sessionId && store.state.sessionId !== sessionId) {
@@ -1706,6 +1919,10 @@ window.__ModuleLoader__.load({
         // A draft that becomes non-empty can complete an overdue press.
         if (store.state.timer && String(draft || '').trim()) fireNow('draft')
       }, [draft])
+
+      React.useEffect(function () {
+        try { if (sessionId) draftAttachmentCount[sessionId] = attachmentCount } catch (e) { /* ignore */ }
+      }, [sessionId, attachmentCount])
 
       // 用户自己提前把消息发了 → 定时立刻作废。
       // 否则到点会去按发送，把**那时候输入框里的内容**（可能是刚打了一半的字）发出去。
@@ -2558,6 +2775,11 @@ window.__ModuleLoader__.load({
           order: 60,
         }, OverlayHost)
       })
+
+      ctx.effect(function () {
+        installDraftMoveGuard()
+        return function () { uninstallDraftMoveGuard() }
+      }, 'prompt-scheduler: draft move guard')
 
       registerCommands(ctx)
       startEngine(ctx)

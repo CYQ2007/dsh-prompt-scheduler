@@ -228,11 +228,18 @@ function makeComposerInput(initialDraft, { fail = false, delay = 15 } = {}) {
   const emit = () => { for (const fn of [...listeners]) fn() }
   const input = {
     submitted: [],
+    setDrafts: [],
     state: {
       getSnapshot: () => state,
       subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
     },
     notices: { getSnapshot: () => notice },
+    setDraft(value) {
+      const snapshot = typeof value === 'string' ? { text: value, references: [] } : value
+      input.setDrafts.push(snapshot)
+      state = { ...state, draft: snapshot.text, draftRev: state.draftRev + 1 }
+      emit()
+    },
     submit(mode, source) {
       input.submitted.push([mode, source])
       state = { ...state, phase: 'sending' }
@@ -644,4 +651,96 @@ test('目标输入机提交失败：回报 press-failed，保留草稿与 deadli
   assert.equal(stored.draft.text, draft.text, '失败时不能清掉用户草稿')
   assert.equal(calls.some((call) => call.path === '/timer/clear'), false, '失败时不应清 deadline（5 分钟宽限内可重试）')
   assert.deepEqual(harness.released, ['sess-refused'])
+})
+
+// ── 新建对话页切工作区：DSH 的 moveDraft 会清空源草稿并覆盖目标草稿。
+//    插件要把两边都恢复成切换前的草稿，这样不同工作区的新对话可以各自定时。
+const conversationJson = (draft) => JSON.stringify({ draft, view: null, viewRequest: null })
+const storedDraft = (window, id) => JSON.parse(window.localStorage.getItem(`dsh.conversation.${id}`))?.draft
+const plainJson = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+
+test('新建对话页切工作区：两边的草稿都保留，不互相搬移/覆盖', async (t) => {
+  t.after(closeAll)
+  const harness = makeComposerServices({ 'sess-a': 'draft-A', 'sess-b': 'draft-B' })
+  const { window, registered } = boot(baseHandlers(null), harness.services)
+  const draftA = { text: 'draft-A', references: [] }
+  const draftB = { text: 'draft-B', references: [] }
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson(draftA))
+  window.localStorage.setItem('dsh.conversation.sess-b', conversationJson(draftB))
+  await mountBoth(window, registered, { sessionId: 'sess-a', useInput: inputProps('draft-A') })
+  // 模拟 DSH moveDraft 落盘的顺序：先清空源会话，再把同一份草稿写进目标会话。
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson({ text: '', references: [] }))
+  window.localStorage.setItem('dsh.conversation.sess-b', conversationJson(draftA))
+  assert.deepEqual(storedDraft(window, 'sess-a'), draftA, '源会话的草稿应恢复')
+  assert.deepEqual(storedDraft(window, 'sess-b'), draftB, '目标会话原有草稿不应被覆盖')
+  await tick(120)
+  assert.deepEqual(plainJson(harness.inputs['sess-a'].setDrafts.at(-1)), draftA, '应把草稿写回源会话的输入机')
+  assert.deepEqual(plainJson(harness.inputs['sess-b'].setDrafts.at(-1)), draftB, '应把草稿写回目标会话的输入机')
+  assert.ok(harness.released.includes('sess-a') && harness.released.includes('sess-b'), '临时 retain 应释放')
+})
+
+test('切到没有草稿的工作区：不把草稿携带过去，源会话保留自己的草稿', async (t) => {
+  t.after(closeAll)
+  const harness = makeComposerServices({ 'sess-a': 'draft-A', 'sess-b': '' })
+  const { window, registered } = boot(baseHandlers(null), harness.services)
+  const draftA = { text: 'draft-A', references: [] }
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson(draftA))
+  await mountBoth(window, registered, { sessionId: 'sess-a', useInput: inputProps('draft-A') })
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson({ text: '', references: [] }))
+  window.localStorage.setItem('dsh.conversation.sess-b', conversationJson(draftA))
+  assert.deepEqual(storedDraft(window, 'sess-a'), draftA, '源会话草稿应恢复')
+  assert.deepEqual(storedDraft(window, 'sess-b'), { text: '', references: [] }, '空目标应恢复为空')
+  await tick(120)
+  assert.deepEqual(plainJson(harness.inputs['sess-b'].setDrafts.at(-1)), { text: '', references: [] }, '目标输入机应清回空稿')
+})
+
+test('切工作区保护保留引用/引号/命令等完整 DraftSnapshot', async (t) => {
+  t.after(closeAll)
+  const harness = makeComposerServices({ 'sess-a': '', 'sess-b': '' })
+  const { window, registered } = boot(baseHandlers(null), harness.services)
+  const draftA = {
+    text: '/goal abc',
+    references: [{ offset: 6, length: 3, source: 'file', ref: 'r1', label: 'a.txt', clipboardText: 'abc', appearance: { kind: 'file' } }],
+    command: { token: '/goal ' },
+    quotes: [{ offset: 0, length: 0, text: 'quoted', summary: 'q' }],
+  }
+  const draftB = { text: 'draft-B', references: [], quotes: [] }
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson(draftA))
+  window.localStorage.setItem('dsh.conversation.sess-b', conversationJson(draftB))
+  await mountBoth(window, registered, { sessionId: 'sess-a', useInput: inputProps('/goal abc') })
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson({ text: '', references: [] }))
+  window.localStorage.setItem('dsh.conversation.sess-b', conversationJson(draftA))
+  assert.deepEqual(storedDraft(window, 'sess-a'), draftA, '结构化草稿应原样恢复')
+  assert.deepEqual(storedDraft(window, 'sess-b'), draftB, '目标原有草稿应原样保留')
+  await tick(120)
+  assert.deepEqual(plainJson(harness.inputs['sess-a'].setDrafts.at(-1)), draftA, '输入机应收到完整快照')
+})
+
+test('普通编辑草稿不会被草稿搬移保护误判/回滚', async (t) => {
+  t.after(closeAll)
+  const harness = makeComposerServices({ 'sess-a': 'draft-A' })
+  const { window, registered } = boot(baseHandlers(null), harness.services)
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson({ text: 'draft-A', references: [] }))
+  await mountBoth(window, registered, { sessionId: 'sess-a', useInput: inputProps('draft-A') })
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson({ text: 'draft-A more', references: [] }))
+  await tick(80)
+  assert.equal(storedDraft(window, 'sess-a').text, 'draft-A more', '正常编辑应保留')
+  assert.deepEqual(harness.inputs['sess-a'].setDrafts, [], '正常编辑不应触发草稿回写')
+})
+
+test('源草稿带附件时保守跳过搬运保护（不破坏浏览器端附件绑定）', async (t) => {
+  t.after(closeAll)
+  const harness = makeComposerServices({ 'sess-a': 'draft-A', 'sess-b': 'draft-B' })
+  const { window, registered } = boot(baseHandlers(null), harness.services)
+  const draftA = { text: 'draft-A', references: [] }
+  const draftB = { text: 'draft-B', references: [] }
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson(draftA))
+  window.localStorage.setItem('dsh.conversation.sess-b', conversationJson(draftB))
+  const withAttachment = (draft) => (selector) => selector({ draft, phase: 'plain', attachmentIds: ['att-1'] })
+  await mountBoth(window, registered, { sessionId: 'sess-a', useInput: withAttachment('draft-A') })
+  window.localStorage.setItem('dsh.conversation.sess-a', conversationJson({ text: '', references: [] }))
+  window.localStorage.setItem('dsh.conversation.sess-b', conversationJson(draftA))
+  assert.equal(storedDraft(window, 'sess-a').text, '', '带附件时交给 DSH 原行为')
+  assert.equal(storedDraft(window, 'sess-b').text, 'draft-A')
+  assert.deepEqual(harness.inputs['sess-a'].setDrafts, [], '不应回写源输入机')
 })

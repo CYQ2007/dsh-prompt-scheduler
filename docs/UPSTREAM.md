@@ -306,3 +306,21 @@ ref.release()
 - 隔离 npm 环境（`@deepseek-ai/dsh@0.4.0-rc.1`，官方 registry）：`compat:smoke` 9/9、`e2e` 13/13（设置页小节仍 SKIP，其余全部通过）。
 - Windows 10 LTSC 虚拟机（dsh web + Edge + fake-echo）：卡片 UI 正常、无 pageerror；三会话同一 `fireAtMs` 到点 3/3 `sent`：当前会话 `method=button`（`latencyMs=9`，事件落盘比 `fireAtMs` 晚约 1.09 s），后台两会话 `method=composer-input`（`latencyMs=1426/1450`）；草稿全清、当前视图不变、伪模型收到 `vm-a-draft-alpha` / `vm-b-draft-bravo` / `vm-c-draft-charlie` 三条请求（1:18:03–07；当时 VM 较慢导致到点整体滞后，但全部成功）。
 - `dsh.compatibility.dshReleases` 已写入 `0.4.0-rc.1`。证据：`D:\vm-test-work\rc1-*`。
+
+## dsh 0.4.0-rc.2 实测（2026-12-29）
+
+`0.4.0-rc.2` 已进入 desktop stable feed 与 npm `next`（GitHub Release `dsh-v0.4.0-rc.2`）；发布说明只修复新建文件权限（0644）和结束轮次分叉按钮显示，未涉及本插件契约。核对 rc.2 tag 的 `dsh-client-ui-conversation` `moveDraft` 与 rc.1 相同（仍会清空源草稿并覆盖目标空白会话已有草稿），因此本次新增的草稿搬移保护仍有必要。
+
+- 隔离 npm 环境（`@deepseek-ai/dsh@0.4.0-rc.2`，官方 registry）：`compat:smoke` 9/9、`e2e` 13/13（设置页小节仍 SKIP）。`scripts/compat-smoke.mjs` 的 Edge `--dump-dom` 在当前 Edge 159 对任意页面都返回 0 字节，已加 Playwright 回退；回退后 rc.1/rc.2 均 9/9。
+- 隔离 npm + fake-echo 两阶段端到端（`repro-guard-rc2.mjs`）：两个工作区新对话分别写 `draft-A`/`draft-B` 并设同一 `fireAtMs`，在新建对话页用工作区选择器 A→B 后，A 仍持久化 `draft-A`、B 仍 `draft-B`（输入框显示 `draft-B`）；到点 B 当前会话 `method=button`（26 ms）、A 后台 `method=composer-input`（701 ms），草稿全清，伪模型分别收到 `draft-B` 与 `draft-A`。
+- 客户端回归新增 5 条（覆盖保护、空目标不搬移、完整 DraftSnapshot 保留、普通编辑不误触、源草稿带附件时保守跳过），客户端测试 18/18 通过。
+- `dsh.compatibility.dshReleases` 已写入 `0.4.0-rc.2`。证据：`D:\vm-test-work\repro-guard-rc2*`、`D:\vm-test-work\dsh-npm-rc2-04`。
+
+## dsh 0.4.1-alpha.1 实测（2026-12-30）
+
+`0.4.1-alpha.1` 已发布到 npm `alpha`（GitHub Release 未在当前网络拉取到）。重点变化是 `session-modes`：Web/桌面端默认智能体模式 `ptc`；标准模式改名传统模式 `standard` 且默认关闭；`minimal` 隐藏；内置 `cordis` 移除（日志保留原 ID，`cordis` 在未自定义时别名到 `standard`）；已有 standard/cordis 会话按传统模式继续，minimal 会话保持 minimal。Host 插件接口 `agentPresets.recompose` 改为 `agentPresets.select`；自定义/保存的预设需要添加 `tool-cua` 才提供原生电脑操作。官方包中没有“智能体引擎”字样，社区所说的新模式/预设界面应对应这组 `session-modes` 改动（“智能体引擎”应是第三方插件或社区叫法）。
+
+- 隔离 npm 环境（`@deepseek-ai/dsh@0.4.1-alpha.1`，官方 registry）：`compat:smoke` 9/9、`e2e` 13/13（设置页小节仍 SKIP）；草稿保护 + 两个工作区新对话同刻定时端到端通过（伪模型收到各自 `draft-B` / `draft-A`）。
+- 检查 alpha.1 源码：`dsh-client-ui-conversation` 的 `moveDraft` 与 rc.1/rc.2 相同，草稿保护仍必要。
+- 真实会话迁移实测：把用户 profile 中标准模式会话 `session-1ea0226b`（237KB）与创造模式会话 `session-b679fe40`（252KB）连同工作区注册复制到隔离 alpha.1 profile：两者都能打开并渲染完整历史，标题旁显示“传统模式”；创造模式会话用 Fake Echo 成功续聊一轮。标准模式会话在隔离环境发送时提示“需要登录 DeepSeek 账号”（该会话旧模型选择是 `deepseek-account`，隔离环境未登录），这属于本地环境/模型选择问题，不是预设迁移失败。用户真实 profile 的 392 个会话记录分布：`liangshen` 154、`standard` 100、`cordis` 55、`ptc` 42、`router-spec` 7、`collab` 6、`minimal` 3、`router-standard` 2、`chat` 1、未记录 22。内置 standard/cordis/ptc/minimal/chat 会话按官方迁移指南继续可用；`liangshen`/`collab`/`router-*` 等自定义预设在升级前需确认其插件仍注册同名预设（尤其检查调用 `agentPresets.recompose` 的 Host 插件），否则会 `agent-preset/not-found`。
+- `dsh.compatibility.dshReleases` 已写入 `0.4.1-alpha.1`。证据：`D:\vm-test-work\dsh-npm-alpha-041`、`D:\vm-test-work\test-old-sessions-alpha1.mjs`、`D:\vm-test-work\inspect-presets*.mjs`。

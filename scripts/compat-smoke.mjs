@@ -230,10 +230,30 @@ async function main() {
           `--user-data-dir=${profileDir}`, '--virtual-time-budget=12000', '--dump-dom',
           `${base}/?token=${boot.token}`,
         ], { encoding: 'utf8', timeout: 60000 })
-        const html = dom.stdout ?? ''
+        let html = dom.stdout ?? ''
+        try { fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch { /* Edge can still hold the profile briefly */ }
+        // Edge 159+ on Windows returns an empty --dump-dom even for a data: URL.
+        // Keep the zero-dependency fast path above, then fall back to the same
+        // Playwright/Edge runner the e2e suite uses when that path yields nothing.
+        if (!html.includes('psx-btn')) {
+          try {
+            const { chromium } = await import('playwright-core')
+            const browserInstance = await chromium.launch({ executablePath: browser, headless: true })
+            try {
+              const page = await browserInstance.newPage({ viewport: { width: 1440, height: 900 } })
+              await page.goto(`${base}/?token=${boot.token}`, { waitUntil: 'domcontentloaded' })
+              await page.waitForSelector('.psx-btn', { timeout: 30000 }).catch(() => {})
+              await page.waitForTimeout(500)
+              html = await page.content()
+            } finally {
+              await browserInstance.close().catch(() => {})
+            }
+          } catch (error) {
+            log(`--dump-dom 为空，Playwright 回退也失败：${error?.message ?? error}`)
+          }
+        }
         check('客户端时钟按钮渲染（.psx-btn）', html.includes('psx-btn'), `${html.length} bytes DOM`)
         check('设置页小节标签渲染（定时发送）', html.includes('定时发送') || html.includes('Timed send'))
-        fs.rmSync(profileDir, { recursive: true, force: true })
       }
     }
 

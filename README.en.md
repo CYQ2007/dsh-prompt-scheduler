@@ -71,9 +71,10 @@ The DSH page has to stay open: the send itself happens in the browser.
 | More than 5 minutes late (sleep, closed page) | No catch-up send; the timer cancels |
 | You send it yourself first | Timer cancels immediately |
 | Page closed / machine asleep | No send (the action lives in the browser) |
-| A timer set in **another session** | At the deadline the target session's own composer input machine submits its draft (the same submit path as pressing send: queueing, reference serialization, draft cleared on success), **without changing the open view**. The text is the draft that session has persisted at that moment, not a snapshot taken when the timer was set. The interface exists since dsh `0.2.2-rc.1` (verified on `0.2.2-rc.5`, `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1`, `0.4.0-alpha.2` and `0.4.0-rc.1`); only older builds without it, such as `0.2.1-rc.5`, fall back to switching to the session, pressing the real button, then switching back (`method: button`; `skipped-inactive` if it cannot switch) |
+| A timer set in **another session** | At the deadline the target session's own composer input machine submits its draft (the same submit path as pressing send: queueing, reference serialization, draft cleared on success), **without changing the open view**. The text is the draft that session has persisted at that moment, not a snapshot taken when the timer was set. The interface exists since dsh `0.2.2-rc.1` (verified on `0.2.2-rc.5`, `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-rc.1`, `0.4.0-rc.2` and `0.4.1-alpha.1`); only older builds without it, such as `0.2.1-rc.5`, fall back to switching to the session, pressing the real button, then switching back (`method: button`; `skipped-inactive` if it cannot switch) |
 | **Several sessions due at the same instant** | Each session submits its own draft independently; no cross-talk. The open session still clicks its real send button first and uses the same input machine if the button cannot be hit. Measured with three sessions due in the same millisecond: all succeeded (`method: composer-input`). **The page still has to stay open** (timers and input machines live in the browser process) |
 | A timer on a **blank session** (no message yet) | If the Host already knows that session, the new path submits normally and starts its first turn. A missing/deleted session fails with `press-failed` and is retried within the grace window. The legacy fallback still refuses to switch into a blank session (`skipped-inactive`) |
+| **Switching workspaces via the workspace picker on the new-conversation page** | The plugin intercepts DSH 0.4's cross-workspace draft move (`moveDraft` in `dsh-client-ui-conversation` clears the source draft and overwrites the target's existing draft), so each workspace's blank session keeps its own draft; switching into a workspace without a draft also no longer carries the current draft over. Plain text, references, quotes and command chips are restored losslessly from the full `DraftSnapshot`; when the source draft has attachments the guard backs off (DSH's original behaviour is kept so browser-owned attachment bindings are not broken). Verified on dsh 0.4.0-rc.1: two workspaces' new conversations with separate drafts and the same deadline still sent their own drafts after switching |
 | A second timer in the same session | Overwrites the first; there is no timer list |
 | Two tabs, same deadline | Only the first one presses send |
 | A model request is streaming | The send queues until that turn ends |
@@ -94,6 +95,8 @@ DeepSeek's UTC rules and only displayed in your zone).
 follows the system, then common zones) plus `peakHolidays`. Values are written to
 `$DSH_HOME/storages/prompt-scheduler/config.json`, apply immediately and never touch
 `cordis.patch.yml`. Precedence: `config.json` > `cordis.patch.yml` > built-in defaults.
+The holidays box shows the effective list (from cost-meter or built-in); clearing it or saving it
+unchanged does not create an override — only an edited list is stored as one.
 
 **Only `peakWindows` needs the file** (UTC hour ranges, `start < end`, 0–24):
 
@@ -118,7 +121,8 @@ and append (two-space indentation), then restart dsh. For example, override the 
         end: 10
 ```
 
-Optional fields: `peakWindows` (UTC windows) and `peakHolidays`.
+Optional fields: `peakWindows` (UTC windows) and `peakHolidays` (an empty list/blank follows
+cost-meter or built-in defaults; only a non-empty list overrides them).
 Precedence: the settings-written `config.json` > `cordis.patch.yml` > built-in defaults.
 A broken config never blocks startup: the plugin falls back to the built-in rules.
 

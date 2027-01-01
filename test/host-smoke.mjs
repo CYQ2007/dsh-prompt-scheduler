@@ -391,6 +391,22 @@ const homeMain = makeHome('main')
     checkEqual('/settings/config/set 时区生效', setCfg.body?.config?.timeZone, 'UTC')
     checkEqual('/settings/config/set 节假日解析', setCfg.body?.config?.peakHolidays, ['2026-12-25', '2027-01-01'])
     checkEqual('/settings/config/set 落盘', JSON.parse(fs.readFileSync(configFile, 'utf8')).timeZone, 'UTC')
+    const clearHolidays = await callRoute(handler, '/settings/config/set', { peakHolidays: '' })
+    checkEqual(
+      '/settings/config/set 空节假日=清除覆盖',
+      [clearHolidays.body?.ok, clearHolidays.body?.overrides?.peakHolidays],
+      [true, null],
+    )
+    checkEqual(
+      '/settings/config/set 清空后跟随默认节假日',
+      clearHolidays.body?.config?.peakHolidays,
+      DEFAULT_PEAK_HOLIDAYS,
+    )
+    checkEqual(
+      '/settings/config/set 清空后 config.json 不含空 peakHolidays',
+      JSON.parse(fs.readFileSync(configFile, 'utf8')).peakHolidays,
+      undefined,
+    )
     checkEqual(
       '/settings/config/set 拒绝非法时区',
       (await callRoute(handler, '/settings/config/set', { timeZone: 'Mars/Base' })).body?.code,

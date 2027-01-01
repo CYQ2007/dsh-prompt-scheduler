@@ -149,6 +149,11 @@ test('法定节假日全天谷（北京日历日）', () => {
   assert.equal(phaseAt(ms('2026-10-01T15:00:00Z'), CFG).holiday, true)
   // 节后 2026-10-08（周四）恢复峰时
   assert.equal(phaseAt(ms('2026-10-08T02:00:00Z'), CFG).phase, 'peak')
+  // 2027 元旦（周五）下午 17:30 北京 = 09:30Z，仍处在峰时窗口内，但节假日应全天谷价
+  const newYear = phaseAt(ms('2027-01-01T09:30:00Z'), CFG)
+  assert.deepEqual(newYear, { phase: 'offpeak', weekend: false, holiday: true, reason: 'holiday' })
+  // 2027-01-04（周一）假期结束，09:30Z 恢复峰时
+  assert.equal(phaseAt(ms('2027-01-04T09:30:00Z'), CFG).phase, 'peak')
 })
 
 test('周末全谷价在 WEEKEND_OFFPEAK_EFFECTIVE_AT 之前不生效', () => {
@@ -421,10 +426,24 @@ test('resolvePeakConfig：插件 config 覆盖 peakWindows / peakHolidays', () =
   ])
   assert.deepEqual(overrideWindows.holidays, DEFAULT_PEAK_HOLIDAYS)
 
-  const overrideHolidays = resolvePeakConfig({ peakHolidays: [] }, options)
-  assert.equal(overrideHolidays.source, 'plugin-config')
-  assert.deepEqual(overrideHolidays.holidays, [])
-  assert.deepEqual(overrideHolidays.windows, DEFAULT_PEAK_WINDOWS)
+  // 空数组不再是「显式无节假日」覆盖：回退到数据源（内置/cost-meter）
+  const emptyOverride = resolvePeakConfig({ peakHolidays: [] }, options)
+  assert.equal(emptyOverride.source, 'builtin')
+  assert.deepEqual(emptyOverride.holidays, DEFAULT_PEAK_HOLIDAYS)
+  assert.deepEqual(emptyOverride.windows, DEFAULT_PEAK_WINDOWS)
+
+  const holidaysOverride = resolvePeakConfig({ peakHolidays: ['2027-01-01'] }, options)
+  assert.equal(holidaysOverride.source, 'plugin-config')
+  assert.deepEqual(holidaysOverride.holidays, ['2027-01-01'])
+
+  // 旧版设置页留下的 peakHolidays: [] 不能压掉 cost-meter 账本里的正确节假日
+  const ledgerFs = {
+    statSync: () => ({ mtimeMs: 9, size: 1 }),
+    readFileSync: () => JSON.stringify({ config: { peakHolidays: ['2027-01-01'] } }),
+  }
+  const emptyWithLedger = resolvePeakConfig({ peakHolidays: [] }, { ledgerPath: 'ledger-empty-override', fs: ledgerFs })
+  assert.equal(emptyWithLedger.source, 'cost-meter')
+  assert.deepEqual(emptyWithLedger.holidays, ['2027-01-01'])
 
   // 覆盖后的配置直接用于相位判断
   assert.equal(
@@ -454,7 +473,8 @@ test('normalizeConfig：timeZone / 覆盖字段校验', () => {
   ])
   assert.equal(normalizeConfig({ peakWindows: [{ start: 1, end: 1 }] }).peakWindows, undefined)
   assert.deepEqual(normalizeConfig({ peakHolidays: ['2026-10-01'] }).peakHolidays, ['2026-10-01'])
-  assert.deepEqual(normalizeConfig({ peakHolidays: null }).peakHolidays, [])
+  assert.equal(normalizeConfig({ peakHolidays: null }).peakHolidays, undefined)
+  assert.equal(normalizeConfig({ peakHolidays: [] }).peakHolidays, undefined)
   assert.equal(normalizeConfig({ peakHolidays: ['2026-13-01'] }).peakHolidays, undefined)
   // 未知字段（旧版的 promptPrefix / offPeakWindows）忽略
   assert.deepEqual(
